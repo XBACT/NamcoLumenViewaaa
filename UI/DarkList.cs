@@ -15,6 +15,8 @@ public class DarkList : Control
         public Color Dot = Color.Empty;
         public bool Header;
         public bool Collapsed;
+        public int Indent;
+        public bool Dim;
     }
 
     public static void NumberHeaders(List<Item> items)
@@ -410,7 +412,7 @@ public class DarkList : Control
             if (sel && !cur) Theme.Fill(g, new Rectangle(3, y + 1, 3, hgt - 2), Theme.Text);
             if (sel && Focused) Theme.Outline(g, row, Color.FromArgb(140, 210, 214, 224));
 
-            int x = 12;
+            int x = 12 + it.Indent * 12;
             if (it.Dot != Color.Empty)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -439,7 +441,7 @@ public class DarkList : Control
 
             TextRenderer.DrawText(g, it.Text, cur ? Theme.UiFontBold : Font,
                 new Rectangle(x, y, Math.Max(4, right - subW - x), hgt),
-                cur ? Color.White : Theme.Text,
+                cur ? Color.White : it.Dim ? Theme.TextDim : Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 

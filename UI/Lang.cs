@@ -85,6 +85,11 @@ public static class Lang
     public static string TabState => T("状態", "State");
     public static string TabAtlas => T("アトラス", "Atlas");
     public static string TabText => T("文字", "Text");
+    public static string TabOverlap => T("レイヤー", "Overlap");
+
+    public static string TipTabOverlap =>
+        T("スプライトの入れ子。クリック / Enter でその部品を表示 / 非表示にする。",
+          "The sprite hierarchy. Click or press Enter to show / hide a part.");
 
     public static string RootSprite(int ch) => T($"ルート  ch{ch}", $"root  ch{ch}");
     public static string NoLabels => T("ラベルなし", "No labels");
@@ -92,6 +97,13 @@ public static class Lang
     public static string Textures => T("テクスチャ", "Textures");
     public static string EmptyText => T("(空)", "(empty)");
     public static string NoDynamicText => T("ダイナミックテキストなし", "No dynamic text");
+
+    public static string ShowAll => T("全部表示", "Show all");
+    public static string HiddenCount(int n) => T($"非表示 {n}", $"{n} hidden");
+    public static string NoNested => T("入れ子のスプライトなし", "No nested sprites");
+    public static string TreeTruncated =>
+        T("この下にもまだ入れ子がある (一覧はここまで)",
+          "The nesting goes on below this (the list stops here)");
 
 
     public static string EditPickOne => T("書き換えたい文字を上から選ぶ", "Pick a text above to edit it");

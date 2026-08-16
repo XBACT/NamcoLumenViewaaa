@@ -46,11 +46,21 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force empty | Out-Null
-          # WinExe なので & では終了を待たない
           $p = Start-Process -FilePath "publish/NamcoLumenViewaaa-win-x64/NamcoLumenViewaaa.exe" `
                              -ArgumentList "--check","empty","check.txt" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "exit code $($p.ExitCode)" }
           Get-Content check.txt
+
+      - name: stage extras (README / font)
+        shell: pwsh
+        run: |
+          foreach ($d in Get-ChildItem publish -Directory) {
+            Copy-Item README.md -Destination $d.FullName -Force
+            $fontDir = Join-Path $d.FullName 'font'
+            New-Item -ItemType Directory -Force $fontDir | Out-Null
+            Copy-Item font/README.md -Destination $fontDir -Force
+          }
+          Get-ChildItem publish -Recurse -File | Select-Object -ExpandProperty FullName
 
       - uses: actions/upload-artifact@v4
         with:
@@ -58,9 +68,18 @@ jobs:
           path: publish
           if-no-files-found: error
 
+      - name: zip for release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: >
+          Compress-Archive
+          -Path publish/NamcoLumenViewaaa-win-x64-selfcontained/*
+          -DestinationPath NamcoLumenViewaaa-win-x64-selfcontained.zip -Force
+
       - name: release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: publish/NamcoLumenViewaaa-win-x64-selfcontained/NamcoLumenViewaaa.exe
+          files: |
+            NamcoLumenViewaaa-win-x64-selfcontained.zip
           generate_release_notes: true

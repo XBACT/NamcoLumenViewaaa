@@ -310,29 +310,41 @@ public class NulmPlayback : IDisposable
     public class OverlapNode
     {
         public int CharacterId;
+        public string Name;
         public List<(int parent, short depth, int child)> Keys = new();
         public List<OverlapNode> Children = new();
         public int Count => Keys.Count;
     }
 
+    public bool DisplayTreeTruncated { get; private set; }
+
     public List<OverlapNode> BuildDisplayTree(int maxDepth = 3)
     {
         int total = 0;
+        DisplayTreeTruncated = false;
         List<OverlapNode> Walk(NulmSprite sp, int level, HashSet<int> path)
         {
             var result = new List<OverlapNode>();
-            if (level >= maxDepth || total > 400) return result;
+            if (total > 400) { DisplayTreeTruncated = true; return result; }
+            if (level >= maxDepth)
+            {
+                if (sp.Timeline.Any(fr => fr.Placements.Any(
+                        p => _chars.TryGetValue(p.CharacterId, out var cc) && cc.kind == 'p')))
+                    DisplayTreeTruncated = true;
+                return result;
+            }
             var seen = new HashSet<(short, int)>();
-            var byChild = new Dictionary<int, OverlapNode>();
+            var byChild = new Dictionary<(int, string), OverlapNode>();
             foreach (var fr in sp.Timeline)
                 foreach (var p in fr.Placements)
                 {
                     if (!_chars.TryGetValue(p.CharacterId, out var c) || c.kind != 'p') continue;
                     if (!seen.Add((p.Depth, p.CharacterId))) continue;
-                    if (!byChild.TryGetValue(p.CharacterId, out var node))
+                    string name = StringAt(p.NameId);
+                    if (!byChild.TryGetValue((p.CharacterId, name), out var node))
                     {
-                        node = new OverlapNode { CharacterId = p.CharacterId };
-                        byChild[p.CharacterId] = node;
+                        node = new OverlapNode { CharacterId = p.CharacterId, Name = name };
+                        byChild[(p.CharacterId, name)] = node;
                         result.Add(node);
                         total++;
                     }
@@ -347,6 +359,7 @@ public class NulmPlayback : IDisposable
                     path.Remove(child.CharacterId);
                 }
             }
+            result.Sort((a, b) => a.Keys.Min(k => k.depth).CompareTo(b.Keys.Min(k => k.depth)));
             return result;
         }
         return Walk(_rootSprite, 0, new HashSet<int> { _rootSprite.CharacterId });

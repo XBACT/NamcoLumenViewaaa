@@ -25,6 +25,7 @@ public class MainForm : Form
     private readonly FlatButton _tabState = new(Lang.TabState);
     private readonly FlatButton _tabAtlas = new(Lang.TabAtlas);
     private readonly FlatButton _tabText = new(Lang.TabText);
+    private readonly FlatButton _tabOverlap = new(Lang.TabOverlap);
 
     private readonly Panel _editHost = new() { Dock = DockStyle.Bottom, Height = 118, BackColor = Theme.Panel, Visible = false };
     private readonly DarkLabel _editLabel = new() { Dock = DockStyle.Top, Height = 20, Align = ContentAlignment.MiddleLeft };
@@ -199,6 +200,8 @@ public class MainForm : Form
         _tabState.Text = Lang.TabState;
         _tabAtlas.Text = Lang.TabAtlas;
         _tabText.Text = Lang.TabText;
+        _tabOverlap.Text = Lang.TabOverlap;
+        _tips.SetToolTip(_tabOverlap, Lang.TipTabOverlap);
 
         _editReset.Text = Lang.BtnResetText;
         _editLabel.Text = _editTarget != null ? Lang.EditTarget(_editTarget.CharacterId) : Lang.EditPickOne;
@@ -231,10 +234,21 @@ public class MainForm : Form
 
     private void LayoutTabs()
     {
-        int x = 8;
-        foreach (var btn in new[] { _tabState, _tabAtlas, _tabText })
+        var btns = new[] { _tabState, _tabAtlas, _tabText, _tabOverlap };
+        int avail = _tabs.ClientSize.Width > 0 ? _tabs.ClientSize.Width : _right.Width;
+        int Width(FlatButton b, int pad, int min)
+            => Math.Max(min, TextRenderer.MeasureText(b.Text, b.Font).Width + pad);
+
+        int pad = 18, min = 52;
+        if (btns.Sum(b => Width(b, pad, min)) + (btns.Length - 1) * 4 + 12 > avail)
         {
-            btn.Bounds = new Rectangle(x, 3, FitWidth(btn, 52), 25);
+            pad = 8;
+            min = 40;
+        }
+        int x = 8;
+        foreach (var btn in btns)
+        {
+            btn.Bounds = new Rectangle(x, 3, Width(btn, pad, min), 25);
             x += btn.Width + 4;
         }
     }
@@ -285,7 +299,7 @@ public class MainForm : Form
     private void BuildRight()
     {
         int tab = 0;
-        foreach (var btn in new[] { _tabState, _tabAtlas, _tabText })
+        foreach (var btn in new[] { _tabState, _tabAtlas, _tabText, _tabOverlap })
         {
             btn.Checkable = false;
             int t = tab++;
@@ -563,6 +577,9 @@ public class MainForm : Form
         UpdateTitle();
         UpdateInfo();
         ResetTextEdits();
+        _overlapTree = null;
+        _overlapRows.Clear();
+        _showAllRow = null;
         RefreshDetail();
         UpdateTransportUi();
         UpdateSeekTicks();
@@ -637,6 +654,7 @@ public class MainForm : Form
         _tabState.Checked = tab == 0;
         _tabAtlas.Checked = tab == 1;
         _tabText.Checked = tab == 2;
+        _tabOverlap.Checked = tab == 3;
         _editHost.Visible = tab == 2;
         RefreshDetail();
     }
@@ -766,6 +784,11 @@ public class MainForm : Form
                 }
                 break;
             }
+            case 3:
+            {
+                items.AddRange(BuildOverlapItems());
+                break;
+            }
             default:
             {
                 foreach (var t in _pb.Movie.Texts)
@@ -787,6 +810,98 @@ public class MainForm : Form
         _detail.SetItems(items);
         if (_detailTab == 1) _detail.CurrentTag = _view.AtlasIndex;
         else _detail.CurrentTag = null;
+        if (_detailTab == 3) RefreshOverlapRows();
+    }
+
+
+    private List<NulmPlayback.OverlapNode> _overlapTree;
+
+    private readonly List<DarkList.Item> _overlapRows = new();
+    private DarkList.Item _showAllRow;
+
+    private static readonly object ShowAllTag = new();
+    private static readonly Color VisibleDot = Color.FromArgb(120, 120, 132);
+    private static readonly Color HiddenDot = Color.FromArgb(180, 90, 90);
+    private static readonly Color HiddenByParentDot = Color.FromArgb(96, 62, 62);
+
+    private bool IsOverlapHidden(NulmPlayback.OverlapNode n)
+        => _pb != null && n.Keys.Count > 0 && n.Keys.All(k => _pb.HiddenItems.Contains(k));
+
+    private List<DarkList.Item> BuildOverlapItems()
+    {
+        _overlapRows.Clear();
+        _overlapTree ??= _pb.BuildDisplayTree();
+
+        var items = new List<DarkList.Item>();
+        _showAllRow = new DarkList.Item { Text = Lang.ShowAll, Tag = ShowAllTag };
+        items.Add(_showAllRow);
+
+        void Walk(List<NulmPlayback.OverlapNode> nodes, int level)
+        {
+            foreach (var n in nodes)
+            {
+                string sub = n.Name != null ? $"ch{n.CharacterId}" : "";
+                if (n.Count > 1) sub = (sub.Length > 0 ? sub + "  " : "") + $"×{n.Count}";
+                var it = new DarkList.Item
+                {
+                    Text = n.Name ?? $"ch{n.CharacterId}",
+                    Sub = sub.Length > 0 ? sub : null,
+                    Tag = n,
+                    Indent = level,
+                };
+                items.Add(it);
+                _overlapRows.Add(it);
+                Walk(n.Children, level + 1);
+            }
+        }
+        Walk(_overlapTree, 0);
+
+        if (_overlapRows.Count == 0)
+            items.Add(new DarkList.Item { Text = Lang.NoNested, Header = true });
+        else if (_pb.DisplayTreeTruncated)
+            items.Add(new DarkList.Item { Text = Lang.TreeTruncated, Header = true });
+        return items;
+    }
+
+    private void RefreshOverlapRows()
+    {
+        if (_overlapTree != null && _overlapRows.Count > 0)
+        {
+            int i = 0;
+            void Walk(List<NulmPlayback.OverlapNode> nodes, bool parentHidden)
+            {
+                foreach (var n in nodes)
+                {
+                    if (i >= _overlapRows.Count) return;
+                    bool hidden = IsOverlapHidden(n);
+                    var it = _overlapRows[i++];
+                    it.Dot = hidden ? HiddenDot : parentHidden ? HiddenByParentDot : VisibleDot;
+                    it.Dim = hidden || parentHidden;
+                    Walk(n.Children, parentHidden || hidden);
+                }
+            }
+            Walk(_overlapTree, false);
+        }
+        if (_showAllRow != null)
+        {
+            int n = _pb?.HiddenItems.Count ?? 0;
+            _showAllRow.Sub = n > 0 ? Lang.HiddenCount(n) : null;
+            _showAllRow.Dot = n > 0 ? Theme.Accent : VisibleDot;
+            _showAllRow.Dim = n == 0;
+        }
+        _detail.Invalidate();
+    }
+
+    private void ToggleOverlap(NulmPlayback.OverlapNode node)
+    {
+        bool hidden = IsOverlapHidden(node);
+        foreach (var k in node.Keys)
+        {
+            if (hidden) _pb.HiddenItems.Remove(k);
+            else _pb.HiddenItems.Add(k);
+        }
+        RefreshOverlapRows();
+        _view.Invalidate();
     }
 
     private static Color AtlasDot(AtlasImage a) => a.Source switch
@@ -820,6 +935,16 @@ public class MainForm : Form
         else if (_detailTab == 2 && it.Tag is NulmText tx)
         {
             BeginEdit(tx);
+        }
+        else if (_detailTab == 3 && it.Tag is NulmPlayback.OverlapNode node)
+        {
+            ToggleOverlap(node);
+        }
+        else if (_detailTab == 3 && ReferenceEquals(it.Tag, ShowAllTag))
+        {
+            _pb.HiddenItems.Clear();
+            RefreshOverlapRows();
+            _view.Invalidate();
         }
     }
 
