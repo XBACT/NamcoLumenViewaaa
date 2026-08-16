@@ -1,1 +1,1 @@
-Regarding the $25 bounty, I know this isn't the first release, but I made sure the quality is much better. I hope you like it.
+# NamcoLumenViewaaa
