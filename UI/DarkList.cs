@@ -35,6 +35,7 @@ public class DarkList : Control
     public int HeaderHeight = 22;
 
     private int _selected = -1, _hover = -1, _current = -1;
+    private bool _hoverArrow;
     private int _scroll;
     private bool _barDrag;
     private int _barDragOffset;
@@ -154,8 +155,10 @@ public class DarkList : Control
         RebuildVisibility();
         FixSelection();
         _hover = -1;
+        _hoverArrow = false;
         _scroll = Math.Clamp(_scroll, 0, MaxScroll);
         if (_selected >= 0) EnsureVisible(_selected);
+        if (IsHandleCreated) UpdateHover(PointToClient(MousePosition));
         Invalidate();
     }
 
@@ -199,6 +202,31 @@ public class DarkList : Control
     }
 
     private int MaxScroll => Math.Max(0, TotalHeight() - ClientSize.Height);
+
+
+    private const int ArrowCenterX = 13;
+    private const int ArrowBox = 15;
+
+    private static Rectangle ArrowBoxAt(int rowTop, int rowHeight)
+        => new(ArrowCenterX - ArrowBox / 2, rowTop + rowHeight / 2 - 1 - ArrowBox / 2, ArrowBox, ArrowBox);
+
+    private Rectangle ArrowRect(int index)
+    {
+        if (index < 0 || index >= Items.Count || !Items[index].Header || !Shown(index))
+            return Rectangle.Empty;
+        return ArrowBoxAt(RowTop(index) - _scroll, RowHeight(index));
+    }
+
+    private void UpdateHover(Point p)
+    {
+        int i = IndexAt(p.Y);
+        bool arrow = i >= 0 && Items[i].Header && ArrowRect(i).Contains(p);
+        if (i == _hover && arrow == _hoverArrow) return;
+        _hover = i;
+        _hoverArrow = arrow;
+        Cursor = arrow ? Cursors.Hand : Cursors.Default;
+        Invalidate();
+    }
 
     public void EnsureVisible(int index)
     {
@@ -296,7 +324,7 @@ public class DarkList : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         _scroll = Math.Clamp(_scroll - e.Delta / 120 * ItemHeight * 3, 0, MaxScroll);
-        _hover = IndexAt(e.Y);
+        UpdateHover(PointToClient(MousePosition));
         Invalidate();
     }
 
@@ -313,8 +341,11 @@ public class DarkList : Control
         int i = IndexAt(e.Y);
         if (i >= 0 && Items[i].Header)
         {
-            if (ModifierKeys.HasFlag(Keys.Control)) SetAllCollapsed(!Items[i].Collapsed);
-            else ToggleHeader(i);
+            if (ArrowRect(i).Contains(e.Location))
+            {
+                if (ModifierKeys.HasFlag(Keys.Control)) SetAllCollapsed(!Items[i].Collapsed);
+                else ToggleHeader(i);
+            }
         }
         else if (i >= 0)
         {
@@ -335,13 +366,19 @@ public class DarkList : Control
             Invalidate();
             return;
         }
-        int i = IndexAt(e.Y);
-        if (i != _hover) { _hover = i; Invalidate(); }
+        UpdateHover(e.Location);
         base.OnMouseMove(e);
     }
 
     protected override void OnMouseUp(MouseEventArgs e) { _barDrag = false; base.OnMouseUp(e); }
-    protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hover = -1;
+        _hoverArrow = false;
+        Cursor = Cursors.Default;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
     protected override void OnResize(EventArgs e) { _scroll = Math.Clamp(_scroll, 0, MaxScroll); base.OnResize(e); }
 
 
@@ -372,11 +409,11 @@ public class DarkList : Control
 
             if (it.Header)
             {
-                bool hotHead = i == _hover;
-                if (hotHead) Theme.Fill(g, new Rectangle(3, y, right - 1, hgt - 2), Theme.Hover);
+                bool hotArrow = i == _hover && _hoverArrow;
+                if (hotArrow) Theme.Fill(g, ArrowBoxAt(y, hgt), Theme.Hover);
 
                 var tri = TriangleAt(10, y + hgt / 2 - 1, it.Collapsed);
-                using (var b = new SolidBrush(hotHead ? Theme.Text : Theme.TextDim))
+                using (var b = new SolidBrush(hotArrow ? Theme.Text : Theme.TextDim))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.FillPolygon(b, tri);
@@ -393,7 +430,7 @@ public class DarkList : Control
                 }
                 TextRenderer.DrawText(g, it.Text, Theme.UiFontSmall,
                     new Rectangle(24, y, Math.Max(4, right - 24 - headSubW), hgt),
-                    hotHead ? Theme.Text : Theme.TextDim,
+                    hotArrow ? Theme.Text : Theme.TextDim,
                     TextFormatFlags.Left | TextFormatFlags.Bottom |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
