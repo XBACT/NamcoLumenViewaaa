@@ -96,6 +96,7 @@ public class DarkList : Control
 
     public void SetItems(IEnumerable<Item> items, object keepTag = null)
     {
+        CloseEdit();
         Items.Clear();
         Items.AddRange(items);
         _selected = keepTag == null ? -1 : Items.FindIndex(i => Equals(i.Tag, keepTag));
@@ -159,6 +160,7 @@ public class DarkList : Control
         _scroll = Math.Clamp(_scroll, 0, MaxScroll);
         if (_selected >= 0) EnsureVisible(_selected);
         if (IsHandleCreated) UpdateHover(PointToClient(MousePosition));
+        LayoutEditor();
         Invalidate();
     }
 
@@ -298,7 +300,7 @@ public class DarkList : Control
             case Keys.PageDown: MoveHighlight(PageStep); break;
             case Keys.Home: MoveToEnd(false); break;
             case Keys.End: MoveToEnd(true); break;
-            case Keys.Enter: Activate(); break;
+            case Keys.Enter: Activate(); if (SelectedItem != null) ItemEditRequested?.Invoke(this, EventArgs.Empty); break;
             case Keys.Left when e.Control: SetAllCollapsed(true); break;
             case Keys.Right when e.Control: SetAllCollapsed(false); break;
             case Keys.Left: ToggleHeader(HeaderOf(_selected), true); break;
@@ -321,9 +323,15 @@ public class DarkList : Control
         return new Rectangle(ClientSize.Width - 8, y, 6, h);
     }
 
+    private void SetScroll(int value)
+    {
+        _scroll = Math.Clamp(value, 0, MaxScroll);
+        LayoutEditor();
+    }
+
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        _scroll = Math.Clamp(_scroll - e.Delta / 120 * ItemHeight * 3, 0, MaxScroll);
+        SetScroll(_scroll - e.Delta / 120 * ItemHeight * 3);
         UpdateHover(PointToClient(MousePosition));
         Invalidate();
     }
@@ -335,7 +343,7 @@ public class DarkList : Control
         if (!bar.IsEmpty && e.X >= ClientSize.Width - 12)
         {
             if (bar.Contains(e.Location)) { _barDrag = true; _barDragOffset = e.Y - bar.Y; }
-            else { _scroll = Math.Clamp(e.Y * MaxScroll / Math.Max(1, ClientSize.Height), 0, MaxScroll); Invalidate(); }
+            else { SetScroll(e.Y * MaxScroll / Math.Max(1, ClientSize.Height)); Invalidate(); }
             return;
         }
         int i = IndexAt(e.Y);
@@ -362,12 +370,29 @@ public class DarkList : Control
         {
             int view = ClientSize.Height, h = BarRect().Height;
             int y = Math.Clamp(e.Y - _barDragOffset, 0, Math.Max(1, view - h));
-            _scroll = view - h <= 0 ? 0 : y * MaxScroll / (view - h);
+            SetScroll(view - h <= 0 ? 0 : y * MaxScroll / (view - h));
             Invalidate();
             return;
         }
         UpdateHover(e.Location);
         base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        if (Editing) return;
+        var bar = BarRect();
+        if (!bar.IsEmpty && e.X >= ClientSize.Width - 12) return;
+        int i = IndexAt(e.Y);
+        if (i < 0 || Items[i].Header) return;
+        if (i != _selected)
+        {
+            _selected = i;
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+            Invalidate();
+        }
+        ItemEditRequested?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnMouseUp(MouseEventArgs e) { _barDrag = false; base.OnMouseUp(e); }
@@ -379,7 +404,125 @@ public class DarkList : Control
         Invalidate();
         base.OnMouseLeave(e);
     }
-    protected override void OnResize(EventArgs e) { _scroll = Math.Clamp(_scroll, 0, MaxScroll); base.OnResize(e); }
+    protected override void OnResize(EventArgs e)
+    {
+        _scroll = Math.Clamp(_scroll, 0, MaxScroll);
+        LayoutEditor();
+        base.OnResize(e);
+    }
+
+
+    public class EditEventArgs : EventArgs
+    {
+        public int Index;
+        public Item Item;
+        public string Text;
+    }
+
+    private Panel _editHost;
+    private TextBox _editBox;
+    private int _editIndex = -1;
+    private string _editStart = "";
+    private bool _editClosing;
+
+    public bool Editing => _editIndex >= 0;
+
+    public event EventHandler ItemEditRequested;
+    public event EventHandler<EditEventArgs> EditChanged;
+    public event EventHandler<EditEventArgs> EditCommitted;
+    public event EventHandler<EditEventArgs> EditCancelled;
+
+    public void BeginEditItem(int index, string text)
+    {
+        if (index < 0 || index >= Items.Count || Items[index].Header || !Shown(index)) return;
+        CloseEdit();
+        if (_selected != index)
+        {
+            _selected = index;
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+        }
+        EnsureVisible(index);
+        _editIndex = index;
+        _editStart = text ?? "";
+
+        _editBox = new TextBox
+        {
+            BorderStyle = BorderStyle.None,
+            BackColor = Theme.PanelAlt,
+            ForeColor = Theme.Text,
+            Font = Font,
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            AcceptsReturn = true,
+            ScrollBars = ScrollBars.None,
+            Text = _editStart,
+        };
+        _editBox.KeyDown += OnEditKeyDown;
+        _editBox.TextChanged += (_, _) =>
+        {
+            LayoutEditor();
+            EditChanged?.Invoke(this, EditArgs(_editBox.Text));
+        };
+        _editBox.LostFocus += (_, _) => CommitEdit();
+
+        _editHost = new Panel { BackColor = Theme.PanelAlt, Padding = new Padding(7, 4, 7, 4) };
+        _editHost.Controls.Add(_editBox);
+        Controls.Add(_editHost);
+        LayoutEditor();
+        _editBox.Focus();
+        _editBox.SelectAll();
+        Invalidate();
+    }
+
+    public void CommitEdit() => CloseEditor(1);
+
+    public void CancelEdit() => CloseEditor(2);
+
+    public void CloseEdit() => CloseEditor(0);
+
+    private EditEventArgs EditArgs(string text) => new()
+    {
+        Index = _editIndex,
+        Item = _editIndex >= 0 && _editIndex < Items.Count ? Items[_editIndex] : null,
+        Text = text,
+    };
+
+    private void CloseEditor(int mode)
+    {
+        if (_editIndex < 0 || _editClosing) return;
+        _editClosing = true;
+        var args = EditArgs(mode == 2 ? _editStart : _editBox.Text);
+        var host = _editHost;
+        _editIndex = -1;
+        _editHost = null;
+        _editBox = null;
+        Controls.Remove(host);
+        host.Dispose();
+        _editClosing = false;
+        if (mode == 1) EditCommitted?.Invoke(this, args);
+        else if (mode == 2) EditCancelled?.Invoke(this, args);
+        Invalidate();
+    }
+
+    private void OnEditKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Escape) CancelEdit();
+        else if (e.KeyCode == Keys.Enter && !e.Shift) CommitEdit();
+        else return;
+        if (CanFocus) Focus();
+        e.Handled = e.SuppressKeyPress = true;
+    }
+
+    private void LayoutEditor()
+    {
+        if (_editIndex < 0 || _editHost == null) return;
+        int rows = Math.Clamp(_editBox.GetLineFromCharIndex(_editBox.TextLength) + 1, 1, 8);
+        int h = Math.Max(ItemHeight, rows * Font.Height + 9);
+        int w = Math.Max(60, ClientSize.Width - 6 - (BarRect().IsEmpty ? 0 : 8));
+        int y = RowTop(_editIndex) - _scroll;
+        y = Math.Clamp(y, 0, Math.Max(0, ClientSize.Height - h));
+        _editHost.Bounds = new Rectangle(3, y, w, h);
+    }
 
 
     private static Point[] TriangleAt(int x, int cy, bool collapsed)
@@ -398,6 +541,7 @@ public class DarkList : Control
         int y = 2 - _scroll;
         bool hasBar = !BarRect().IsEmpty;
         int right = w - (hasBar ? 14 : 6);
+        bool focus = Focused || ContainsFocus;
 
         for (int i = 0; i < Items.Count; i++)
         {
@@ -443,11 +587,11 @@ public class DarkList : Control
             bool cur = i == _current, sel = i == _selected, hot = i == _hover;
             var row = new Rectangle(3, y + 1, right - 1, hgt - 2);
             if (cur) Theme.Fill(g, row, Color.FromArgb(86, 240, 122, 42));
-            else if (sel) Theme.Fill(g, row, Color.FromArgb(Focused ? 46 : 26, 210, 214, 224));
+            else if (sel) Theme.Fill(g, row, Color.FromArgb(focus ? 46 : 26, 210, 214, 224));
             else if (hot) Theme.Fill(g, row, Theme.Hover);
             if (cur) Theme.Fill(g, new Rectangle(3, y + 1, 3, hgt - 2), Theme.Accent);
             if (sel && !cur) Theme.Fill(g, new Rectangle(3, y + 1, 3, hgt - 2), Theme.Text);
-            if (sel && Focused) Theme.Outline(g, row, Color.FromArgb(140, 210, 214, 224));
+            if (sel && focus) Theme.Outline(g, row, Color.FromArgb(140, 210, 214, 224));
 
             int x = 12 + it.Indent * 12;
             if (it.Dot != Color.Empty)
@@ -489,7 +633,7 @@ public class DarkList : Control
         if (!bar.IsEmpty)
             Theme.Fill(g, bar, _barDrag ? Theme.Accent : Color.FromArgb(90, 255, 255, 255));
 
-        if (Focused)
+        if (focus)
             using (var b = new SolidBrush(Theme.Accent))
                 g.FillRectangle(b, 0, 0, 2, ClientSize.Height);
     }

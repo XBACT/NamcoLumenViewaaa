@@ -88,7 +88,7 @@ public static class Lang
     public static string TabOverlap => T("レイヤー", "Overlap");
 
     public static string TipTabOverlap =>
-        T("スプライトの入れ子。クリック / Enter でその部品を表示 / 非表示にする。",
+        T("スプライトの入れ子。クリック / Enter でその部品を表示 ↔ 非表示にする。",
           "The sprite hierarchy. Click or press Enter to show / hide a part.");
 
     public static string RootSprite(int ch) => T($"ルート  ch{ch}", $"root  ch{ch}");
@@ -106,16 +106,11 @@ public static class Lang
           "The nesting goes on below this (the list stops here)");
 
 
-    public static string EditPickOne => T("書き換えたい文字を上から選ぶ", "Pick a text above to edit it");
-    public static string EditTarget(int ch) => T($"ch{ch} を書き換え中", $"editing ch{ch}");
-    public static string BtnResetText => T("元に戻す", "Reset");
-    public static string TipResetText =>
-        T("ファイルに入っている文字に戻す", "Put the string from the file back");
-    public static string TipEditBox =>
-        T("打つとその場で描き直す。書式 (フォント・大きさ・色) はファイルのまま。\n" +
-          "書き換えはこのソフトの中だけ — F5 で読み直すと元に戻る",
-          "Typing redraws it right away. The formatting (font, size, colour) stays as the file has it.\n" +
-          "The change lives in this viewer only — F5 reloads the file and undoes it");
+    public static string ResetAllText => T("文字を全部元に戻す", "Reset every text");
+    public static string EditedCount(int n) => T($"書き換え {n}", $"{n} edited");
+    public static string TipTabText =>
+        T("ダイナミックテキスト。行をダブルクリック/Enterするとその行の中で書き換えられる。",
+          "Dynamic text. Double click a row / press Enter to rewrite it right there in the list.");
 
     public static string AtlasSourceShort(AtlasSource src) => src switch
     {
@@ -178,6 +173,8 @@ public static class Lang
         ("PageUp / PageDown", "前後のファイル"),
         ("一覧で ↑ ↓ / Enter", "選択を動かす / 開く (Tab で一覧へ)"),
         ("一覧で ← →", "見出しを畳む / 開く (Ctrl 付きで全部、▼ をクリックでも)"),
+        ("文字タブでダブルクリック", "その行の中で書き換え (Enter でも)"),
+        ("書き換え中の Enter / Esc", "確定 / 取り消し (Shift+Enter で改行、Delete で 1 行を元に戻す)"),
         ("Ctrl+S / Ctrl+C", "PNG 保存 / クリップボードへ"),
         ("Ctrl+O", "フォルダを開く"),
         ("F5", "読み直し"),
@@ -203,6 +200,8 @@ public static class Lang
         ("PageUp / PageDown", "Previous / next file"),
         ("↑ ↓ / Enter in a list", "Move the cursor / open it (Tab focuses a list)"),
         ("← → in a list", "Collapse / expand a header (Ctrl for all)"),
+        ("Double click in the Text tab", "Rewrite that row in place (Enter too)"),
+        ("Enter / Esc while rewriting", "Commit / cancel (Shift+Enter adds a line, Delete resets a row)"),
         ("Ctrl+S / Ctrl+C", "Save a PNG / copy to the clipboard"),
         ("Ctrl+O", "Open a folder"),
         ("F5", "Reload"),

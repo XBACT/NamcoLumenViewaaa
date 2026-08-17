@@ -27,11 +27,6 @@ public class MainForm : Form
     private readonly FlatButton _tabText = new(Lang.TabText);
     private readonly FlatButton _tabOverlap = new(Lang.TabOverlap);
 
-    private readonly Panel _editHost = new() { Dock = DockStyle.Bottom, Height = 118, BackColor = Theme.Panel, Visible = false };
-    private readonly DarkLabel _editLabel = new() { Dock = DockStyle.Top, Height = 20, Align = ContentAlignment.MiddleLeft };
-    private readonly TextBox _editBox = new();
-    private readonly FlatButton _editReset = new(Lang.BtnResetText);
-
     private readonly Panel _bottom = new() { Dock = DockStyle.Bottom, Height = 48, BackColor = Theme.Panel };
     private readonly FlatButton _play = new("▶");
     private readonly FlatButton _prev = new("◀|");
@@ -57,7 +52,8 @@ public class MainForm : Form
     private readonly Dictionary<int, string> _textOriginals = new();
     private readonly Dictionary<int, string> _textEdits = new();
     private NulmText _editTarget;
-    private bool _editSyncing;
+    private string _editStart;
+    private bool _editStartEdited;
 
     private static readonly float[] Speeds = { 0.125f, 0.25f, 0.5f, 1f, 2f, 4f };
     private int _speedIndex = 3;
@@ -202,11 +198,7 @@ public class MainForm : Form
         _tabText.Text = Lang.TabText;
         _tabOverlap.Text = Lang.TabOverlap;
         _tips.SetToolTip(_tabOverlap, Lang.TipTabOverlap);
-
-        _editReset.Text = Lang.BtnResetText;
-        _editLabel.Text = _editTarget != null ? Lang.EditTarget(_editTarget.CharacterId) : Lang.EditPickOne;
-        _tips.SetToolTip(_editReset, Lang.TipResetText);
-        _tips.SetToolTip(_editBox, Lang.TipEditBox);
+        _tips.SetToolTip(_tabText, Lang.TipTabText);
 
         _loopBtn.Text = Lang.BtnLoop;
         _ignoreStopBtn.Text = Lang.BtnIgnoreStop;
@@ -311,63 +303,18 @@ public class MainForm : Form
 
         _detail.ItemActivated += (_, _) => OnDetailActivated();
 
-        BuildTextEditor();
+        _detail.ItemEditRequested += (_, _) => BeginTextEdit();
+        _detail.EditChanged += (_, e) => OnTextEditChanged(e);
+        _detail.EditCommitted += (_, e) => OnTextEditFinished(e, commit: true);
+        _detail.EditCancelled += (_, e) => OnTextEditFinished(e, commit: false);
 
         _right.Controls.Add(_detail);
-        _right.Controls.Add(_editHost);
         _right.Controls.Add(_tabs);
         _right.Controls.Add(_info);
         _right.Paint += (s, e) =>
         {
             using var pen = new Pen(Theme.Line);
             e.Graphics.DrawLine(pen, 0, 0, 0, _right.Height);
-        };
-    }
-
-    private void BuildTextEditor()
-    {
-        _editHost.Padding = new Padding(10, 6, 10, 10);
-
-        _editLabel.Font = Theme.UiFontSmall;
-        _editLabel.ForeColor = Theme.TextDim;
-
-        _editBox.BorderStyle = BorderStyle.None;
-        _editBox.BackColor = Theme.PanelAlt;
-        _editBox.ForeColor = Theme.Text;
-        _editBox.Font = Theme.UiFont;
-        _editBox.Dock = DockStyle.Fill;
-        _editBox.Multiline = true;
-        _editBox.AcceptsReturn = true;
-        _editBox.Enabled = false;
-        _editBox.TextChanged += (_, _) =>
-        {
-            if (_editSyncing || _editTarget == null || _pb == null) return;
-            ApplyText(_editTarget, _editBox.Text);
-        };
-        var pad = new Panel { Dock = DockStyle.Fill, BackColor = Theme.PanelAlt, Padding = new Padding(8, 5, 8, 5) };
-        pad.Controls.Add(_editBox);
-
-        var btnRow = new Panel { Dock = DockStyle.Bottom, Height = 30, BackColor = Theme.Panel };
-        _editReset.Size = new Size(84, 24);
-        _editReset.Enabled = false;
-        _editReset.Click += (_, _) =>
-        {
-            if (_editTarget == null || _pb == null) return;
-            SetEditBox(OriginalText(_editTarget.CharacterId));
-            _textEdits.Remove(_editTarget.CharacterId);
-            ApplyText(_editTarget, _editBox.Text, edited: false);
-        };
-        btnRow.Controls.Add(_editReset);
-        btnRow.Resize += (_, _) => _editReset.Location = new Point(Math.Max(0, btnRow.Width - _editReset.Width), 3);
-        _editReset.Location = new Point(0, 3);
-
-        _editHost.Controls.Add(pad);
-        _editHost.Controls.Add(btnRow);
-        _editHost.Controls.Add(_editLabel);
-        _editHost.Paint += (s, e) =>
-        {
-            using var pen = new Pen(Theme.Line);
-            e.Graphics.DrawLine(pen, 0, 0, _editHost.Width, 0);
         };
     }
 
@@ -655,7 +602,6 @@ public class MainForm : Form
         _tabAtlas.Checked = tab == 1;
         _tabText.Checked = tab == 2;
         _tabOverlap.Checked = tab == 3;
-        _editHost.Visible = tab == 2;
         RefreshDetail();
     }
 
@@ -685,34 +631,65 @@ public class MainForm : Form
 
     private void ResetTextEdits()
     {
+        _editTarget = null;
+        _detail.CloseEdit();
         _textOriginals.Clear();
         _textEdits.Clear();
         if (_pb != null)
             foreach (var t in _pb.Movie.Texts)
                 _textOriginals[t.CharacterId] = PlainText(
                     t.TextId >= 0 && t.TextId < _pb.Movie.Strings.Count ? _pb.Movie.Strings[t.TextId] : "");
-        _editTarget = null;
-        SetEditBox("");
-        _editBox.Enabled = _editReset.Enabled = false;
-        _editLabel.Text = Lang.EditPickOne;
     }
 
-    private void SetEditBox(string text)
+    private void BeginTextEdit()
     {
-        _editSyncing = true;
-        _editBox.Text = text;
-        _editBox.SelectionStart = _editBox.TextLength;
-        _editSyncing = false;
-    }
-
-    private void BeginEdit(NulmText tx)
-    {
+        if (_pb == null || _detailTab != 2) return;
+        if (_detail.SelectedItem?.Tag is not NulmText tx) return;
         _editTarget = tx;
-        SetEditBox(CurrentText(tx.CharacterId));
-        _editBox.Enabled = _editReset.Enabled = true;
-        _editLabel.Text = Lang.EditTarget(tx.CharacterId);
-        _editBox.Focus();
-        _editBox.SelectAll();
+        _editStart = CurrentText(tx.CharacterId);
+        _editStartEdited = _textEdits.ContainsKey(tx.CharacterId);
+        _detail.BeginEditItem(_detail.SelectedIndex, _editStart);
+    }
+
+    private void OnTextEditChanged(DarkList.EditEventArgs e)
+    {
+        if (_editTarget == null || _pb == null) return;
+        ApplyText(_editTarget, e.Text);
+    }
+
+    private void OnTextEditFinished(DarkList.EditEventArgs e, bool commit)
+    {
+        var tx = _editTarget;
+        _editTarget = null;
+        if (tx == null || _pb == null) return;
+        if (commit) { ApplyText(tx, e.Text); return; }
+        if (_editStartEdited) ApplyText(tx, _editStart);
+        else
+        {
+            _textEdits.Remove(tx.CharacterId);
+            ApplyText(tx, _editStart, edited: false);
+        }
+    }
+
+    private void ResetText(NulmText tx)
+    {
+        if (_pb == null || !_textEdits.ContainsKey(tx.CharacterId)) return;
+        _textEdits.Remove(tx.CharacterId);
+        ApplyText(tx, OriginalText(tx.CharacterId), edited: false);
+    }
+
+    private void ResetAllTexts()
+    {
+        if (_pb == null || _textEdits.Count == 0) return;
+        _detail.CloseEdit();
+        _editTarget = null;
+        foreach (int ch in _textEdits.Keys.ToList())
+        {
+            var tx = _pb.Movie.Texts.FirstOrDefault(t => t.CharacterId == ch);
+            _textEdits.Remove(ch);
+            if (tx != null) ApplyText(tx, OriginalText(ch), edited: false);
+        }
+        RefreshTextRows();
     }
 
     private void ApplyText(NulmText tx, string text, bool edited = true)
@@ -727,12 +704,26 @@ public class MainForm : Form
             item.Dot = _textEdits.ContainsKey(tx.CharacterId) ? Theme.Accent : TextDot;
             _detail.Invalidate();
         }
+        RefreshTextRows();
 
         _view.ResetAtlasCache();
         _view.Invalidate();
     }
 
     private static readonly Color TextDot = Color.FromArgb(150, 130, 90);
+
+    private void RefreshTextRows()
+    {
+        if (_textResetRow == null) return;
+        int n = _textEdits.Count;
+        _textResetRow.Sub = n > 0 ? Lang.EditedCount(n) : null;
+        _textResetRow.Dot = n > 0 ? Theme.Accent : VisibleDot;
+        _textResetRow.Dim = n == 0;
+        _detail.Invalidate();
+    }
+
+    private DarkList.Item _textResetRow;
+    private static readonly object ResetAllTag = new();
 
     private void RefreshDetail()
     {
@@ -791,6 +782,12 @@ public class MainForm : Form
             }
             default:
             {
+                _textResetRow = null;
+                if (_pb.Movie.Texts.Count > 0)
+                {
+                    _textResetRow = new DarkList.Item { Text = Lang.ResetAllText, Tag = ResetAllTag };
+                    items.Add(_textResetRow);
+                }
                 foreach (var t in _pb.Movie.Texts)
                 {
                     items.Add(new DarkList.Item
@@ -810,6 +807,7 @@ public class MainForm : Form
         _detail.SetItems(items);
         if (_detailTab == 1) _detail.CurrentTag = _view.AtlasIndex;
         else _detail.CurrentTag = null;
+        if (_detailTab == 2) RefreshTextRows();
         if (_detailTab == 3) RefreshOverlapRows();
     }
 
@@ -932,9 +930,9 @@ public class MainForm : Form
             _view.FitToWindow();
             _view.Invalidate();
         }
-        else if (_detailTab == 2 && it.Tag is NulmText tx)
+        else if (_detailTab == 2 && ReferenceEquals(it.Tag, ResetAllTag))
         {
-            BeginEdit(tx);
+            ResetAllTexts();
         }
         else if (_detailTab == 3 && it.Tag is NulmPlayback.OverlapNode node)
         {
@@ -1076,15 +1074,7 @@ public class MainForm : Form
     {
         bool shift = e.Shift, ctrl = e.Control;
 
-        if (_editBox.Focused)
-        {
-            if (e.KeyCode == Keys.Escape)
-            {
-                _detail.Focus();
-                e.Handled = e.SuppressKeyPress = true;
-            }
-            return;
-        }
+        if (_detail.Editing || _files.Editing) return;
 
         if (_filter.Focused)
         {
@@ -1149,6 +1139,10 @@ public class MainForm : Form
                 _view.Invalidate();
                 break;
             case Keys.F5: if (_currentPath != null) LoadNulm(_currentPath); break;
+            case Keys.Delete when _detailTab == 2 && _detail.Focused &&
+                                  _detail.SelectedItem?.Tag is NulmText delTx:
+                ResetText(delTx);
+                break;
             default: return;
         }
         e.Handled = e.SuppressKeyPress = true;
