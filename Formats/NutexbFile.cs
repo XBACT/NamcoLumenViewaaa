@@ -10,6 +10,7 @@ public class NutexbFile
     public string Name;
     public int Width, Height, Depth, MipCount, Alignment, ArrayCount, ImageSize;
     public int Format;
+    public bool Ps4;
     public byte[] Data;
 
     public string FormatName => Format switch
@@ -51,6 +52,8 @@ public class NutexbFile
         f.ImageSize = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(p + 32));
 
         int namePos = data.Length - 0x70;
+        f.Ps4 = namePos >= 0 && data[namePos] == (byte)'4' && data[namePos + 1] == (byte)'S'
+                && data[namePos + 2] == (byte)'P' && data[namePos + 3] == (byte)'T';
         if (namePos >= 0 && data[namePos + 1] == (byte)'X' && data[namePos + 2] == (byte)'N' && data[namePos + 3] == (byte)'T')
         {
             int s = namePos + 4, e = s;
@@ -68,11 +71,47 @@ public class NutexbFile
         return BitmapUtil.FromArgb(pix, Width, Height);
     }
 
+    private static byte[] Ps4Unswizzle(ReadOnlySpan<byte> src, int wb, int hb, int bs)
+    {
+        var dst = new byte[wb * hb * bs];
+        int tw = (wb + 7) / 8, th = (hb + 7) / 8;
+        int idx = 0;
+        for (int ty = 0; ty < th; ty++)
+            for (int tx = 0; tx < tw; tx++)
+                for (int t = 0; t < 64; t++, idx++)
+                {
+                    int mx = (t & 1) | ((t >> 1) & 2) | ((t >> 2) & 4);
+                    int my = ((t >> 1) & 1) | ((t >> 2) & 2) | ((t >> 3) & 4);
+                    int ox = tx * 8 + mx, oy = ty * 8 + my;
+                    if (ox >= wb || oy >= hb) continue;
+                    int so = idx * bs;
+                    if (so + bs > src.Length) continue;
+                    src.Slice(so, bs).CopyTo(dst.AsSpan((oy * wb + ox) * bs));
+                }
+        return dst;
+    }
+
     public uint[] DecodeLayerPixels(int index, int layerSize = 0)
     {
         if (layerSize <= 0) layerSize = ImageSize / ArrayCount;
         int offset = index * layerSize;
         var span = Data.AsSpan(offset, layerSize);
+
+        if (Ps4 && Format is 0x0480 or 0x0485 or 0x0490 or 0x0495 or 0x04A0 or 0x04A5 or 0x04E0 or 0x04E5)
+        {
+            int bs = Format is 0x0480 or 0x0485 ? 8 : 16;
+            byte[] lin = Ps4Unswizzle(span, (Width + 3) / 4, (Height + 3) / 4, bs);
+            return Format switch
+            {
+                0x0480 or 0x0485 => BlockDecoder.DecodeBc1(lin, 0, lin.Length, Width, Height),
+                0x0490 or 0x0495 => BlockDecoder.DecodeBc2(lin, 0, lin.Length, Width, Height),
+                0x04A0 or 0x04A5 => BlockDecoder.DecodeBc3(lin, 0, lin.Length, Width, Height),
+                _ => BlockDecoder.DecodeBc7(lin, 0, lin.Length, Width, Height),
+            };
+        }
+        if (Ps4 && Format is 0x0400 or 0x0405 or 0x0450 or 0x0455)
+            span = Ps4Unswizzle(span, Width, Height, 4);
+
         switch (Format)
         {
             case 0x0480 or 0x0485:
