@@ -39,6 +39,9 @@ public class NulmLabel
 public class NulmSprite
 {
     public int CharacterId;
+
+    public int NameId;
+
     public List<NulmLabel> Labels = new();
     public List<NulmFrame> Frames = new();
     public List<NulmFrame> Keyframes = new();
@@ -115,11 +118,12 @@ public class NulmMovie
     {
         public byte[] D;
         public int P;
-        public int I32() { int v = BinaryPrimitives.ReadInt32LittleEndian(D.AsSpan(P)); P += 4; return v; }
-        public uint U32() { uint v = BinaryPrimitives.ReadUInt32LittleEndian(D.AsSpan(P)); P += 4; return v; }
-        public short I16() { short v = BinaryPrimitives.ReadInt16LittleEndian(D.AsSpan(P)); P += 2; return v; }
-        public ushort U16() { ushort v = BinaryPrimitives.ReadUInt16LittleEndian(D.AsSpan(P)); P += 2; return v; }
-        public float F32() { float v = BitConverter.ToSingle(D, P); P += 4; return v; }
+        public bool BE;
+        public int I32() { var s = D.AsSpan(P); int v = BE ? BinaryPrimitives.ReadInt32BigEndian(s) : BinaryPrimitives.ReadInt32LittleEndian(s); P += 4; return v; }
+        public uint U32() { var s = D.AsSpan(P); uint v = BE ? BinaryPrimitives.ReadUInt32BigEndian(s) : BinaryPrimitives.ReadUInt32LittleEndian(s); P += 4; return v; }
+        public short I16() { var s = D.AsSpan(P); short v = BE ? BinaryPrimitives.ReadInt16BigEndian(s) : BinaryPrimitives.ReadInt16LittleEndian(s); P += 2; return v; }
+        public ushort U16() { var s = D.AsSpan(P); ushort v = BE ? BinaryPrimitives.ReadUInt16BigEndian(s) : BinaryPrimitives.ReadUInt16LittleEndian(s); P += 2; return v; }
+        public float F32() { var s = D.AsSpan(P); float v = BE ? BinaryPrimitives.ReadSingleBigEndian(s) : BinaryPrimitives.ReadSingleLittleEndian(s); P += 4; return v; }
         public void Skip(int n) => P += n;
     }
 
@@ -160,7 +164,9 @@ public class NulmMovie
         if (data.Length < 0x48 || data[0] != 'L' || data[1] != 'M' || data[2] != 'B' || data[3] != 0)
             throw new InvalidDataException("LMB マジックがありません (.nulm ではない)");
 
-        var r = new Reader { D = data, P = 0x40 };
+        bool be = data[0x40] == 0 && data[0x41] == 0;
+
+        var r = new Reader { D = data, P = 0x40, BE = be };
         var lm = new NulmMovie();
 
         while (r.P + 8 <= data.Length)
@@ -348,7 +354,8 @@ public class NulmMovie
                 case TagDefineSprite:
                 {
                     var sp = new NulmSprite { CharacterId = r.I32() };
-                    r.I32(); r.I32();
+                    r.I32();
+                    sp.NameId = r.I32();
                     int nLabels = r.I32(), nFrames = r.I32(), nKey = r.I32();
                     r.I32();
                     for (int i = 0; i < nLabels; i++)
@@ -424,8 +431,9 @@ public class NulmMovie
             Depth = r.I16(),
         };
         p.ClipDepth = r.I16(); p.Unk5 = r.I16(); p.Unk6 = r.I16();
-        p.PosFlags = r.U16();
-        p.PosId = r.I16();
+        uint posRef = r.U32();
+        p.PosFlags = (ushort)(posRef & 0xFFFF);
+        p.PosId = (short)(posRef >> 16);
         p.ColorMultId = r.I32();
         p.ColorAddId = r.I32();
         bool hasCm = r.I32() == 1;

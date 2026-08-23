@@ -839,9 +839,8 @@ public class NulmPlayback : IDisposable
         string folder = Path.GetDirectoryName(nulmPath) ?? ".";
         List<AtlasImage> sibling = null;
 
-        static AtlasImage ToAtlas(NutexbFile nx, int layer)
+        static AtlasImage ToAtlasPixels(uint[] px, int width, int height, int layer)
         {
-            var px = nx.DecodeLayerPixels(layer);
             const int chunk = 1 << 18;
             Parallel.For(0, (px.Length + chunk - 1) / chunk, c0 =>
             {
@@ -858,20 +857,36 @@ public class NulmPlayback : IDisposable
                     px[i] = (a << 24) | (r << 16) | (g << 8) | b;
                 }
             });
-            return new AtlasImage { Pixels = px, Width = nx.Width, Height = nx.Height, Layer = layer };
+            return new AtlasImage { Pixels = px, Width = width, Height = height, Layer = layer };
+        }
+
+        static AtlasImage ToAtlas(NutexbFile nx, int layer)
+            => ToAtlasPixels(nx.DecodeLayerPixels(layer), nx.Width, nx.Height, layer);
+
+        static List<AtlasImage> NutAtlases(NutFile nut)
+        {
+            var list = new List<AtlasImage>();
+            foreach (var (t, i) in nut.Textures.Select((t, i) => (t, i)).OrderBy(x => x.t.GidxId))
+                list.Add(ToAtlasPixels(nut.DecodePixels(i), t.Width, t.Height, t.GidxId));
+            return list;
         }
 
         List<AtlasImage> LoadSibling()
         {
             if (sibling != null) return sibling;
             string p = basePath + ".nutexb";
-            if (!File.Exists(p))
-                throw new FileNotFoundException($"アトラステクスチャが見つかりません: {p}");
-            var nx = NutexbFile.Load(p);
-            sibling = new List<AtlasImage>();
-            for (int i = 0; i < nx.ArrayCount; i++)
-                sibling.Add(ToAtlas(nx, i));
-            return sibling;
+            if (File.Exists(p))
+            {
+                var nx = NutexbFile.Load(p);
+                sibling = new List<AtlasImage>();
+                for (int i = 0; i < nx.ArrayCount; i++)
+                    sibling.Add(ToAtlas(nx, i));
+                return sibling;
+            }
+            string pn = basePath + ".nut";
+            if (File.Exists(pn))
+                return sibling = NutAtlases(NutFile.Load(pn));
+            throw new FileNotFoundException($"アトラステクスチャが見つかりません: {p} / {pn}");
         }
 
         foreach (var atlas in Movie.Atlases)
@@ -881,11 +896,13 @@ public class NulmPlayback : IDisposable
             if (!string.IsNullOrEmpty(name))
             {
                 string stem = Path.GetFileNameWithoutExtension(name);
-                foreach (var cand in new[] { Path.Combine(folder, stem + ".nutexb"), Path.Combine(folder, name) })
+                foreach (var cand in new[] { Path.Combine(folder, stem + ".nutexb"), Path.Combine(folder, stem + ".nut"), Path.Combine(folder, name) })
                 {
                     if (File.Exists(cand))
                     {
-                        img = ToAtlas(NutexbFile.Load(cand), 0);
+                        img = cand.EndsWith(".nut", StringComparison.OrdinalIgnoreCase)
+                            ? NutAtlases(NutFile.Load(cand)).FirstOrDefault()
+                            : ToAtlas(NutexbFile.Load(cand), 0);
                         break;
                     }
                 }
@@ -902,6 +919,10 @@ public class NulmPlayback : IDisposable
             var nx = NutexbFile.Load(basePath + ".nutexb");
             for (int i = 0; i < nx.ArrayCount; i++)
                 Atlases.Add(ToAtlas(nx, i));
+        }
+        else if (Atlases.Count == 0 && File.Exists(basePath + ".nut"))
+        {
+            Atlases.AddRange(NutAtlases(NutFile.Load(basePath + ".nut")));
         }
     }
 
@@ -973,7 +994,7 @@ public class NulmPlayback : IDisposable
                         foreach (var old in d.Child.Display.Values) MarkDead(old);
                     if (_chars.TryGetValue(p.CharacterId, out var c) && c.kind == 'p')
                     {
-                        d.Child = SpawnChild((NulmSprite)c.obj);
+                        d.Child = SpawnChild(ResolveAttach((NulmSprite)c.obj, d.Name));
                         d.JustPlaced = true;
                     }
                     else
@@ -996,13 +1017,35 @@ public class NulmPlayback : IDisposable
                 };
                 if (_chars.TryGetValue(p.CharacterId, out var c) && c.kind == 'p')
                 {
-                    dn.Child = SpawnChild((NulmSprite)c.obj);
+                    dn.Child = SpawnChild(ResolveAttach((NulmSprite)c.obj, dn.Name));
                     dn.JustPlaced = true;
                 }
                 if (inst.Display.TryGetValue(p.Depth, out var replaced)) MarkDead(replaced);
                 inst.Display[p.Depth] = dn;
             }
         }
+    }
+
+    private NulmSprite ResolveAttach(NulmSprite sp, string name)
+    {
+        if (string.IsNullOrEmpty(name) || sp.Timeline.Any(fr => fr.Placements.Count > 0))
+            return sp;
+        int cut = name.Length;
+        while (cut > 0 && char.IsAsciiDigit(name[cut - 1])) cut--;
+        if (cut == name.Length) return sp;
+        string num = name[cut..];
+        foreach (var cand in Movie.Sprites)
+        {
+            if (cand == sp || cand.NameId <= 0 || cand.NameId >= Movie.Strings.Count) continue;
+            string en = Movie.Strings[cand.NameId];
+            if (en.Length == 0 || en.StartsWith("__Packages", StringComparison.Ordinal)) continue;
+            int ec = en.Length;
+            while (ec > 0 && char.IsAsciiDigit(en[ec - 1])) ec--;
+            if (en[ec..] != num) continue;
+            if (!cand.Timeline.Any(fr => fr.Placements.Count > 0)) continue;
+            return cand;
+        }
+        return sp;
     }
 
     private Instance SpawnChild(NulmSprite sprite)
