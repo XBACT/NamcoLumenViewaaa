@@ -16,7 +16,6 @@
 /// along with this program.  If not, see <http://www.gnu.org/licenses/>.
 /// </summary>
 
-
 using System.Windows.Forms;
 
 namespace NamcoLumenViewaaa;
@@ -28,6 +27,7 @@ internal static class Program
     {
         if (args.Length >= 2 && args[0] == "--check") { Check(args[1], args.Length > 2 ? args[2] : null); return; }
         if (args.Length >= 3 && args[0] == "--uv") { Uv(args[1], args[2]); return; }
+        if (args.Length >= 3 && args[0] == "--png") { Png(args[1], args[2], args.Length > 3 ? int.Parse(args[3]) : 0); return; }
 
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
@@ -44,6 +44,7 @@ internal static class Program
         var lines = new List<string>();
         int ok = 0, ng = 0;
         foreach (var path in Directory.EnumerateFiles(folder, "*.nulm", SearchOption.AllDirectories)
+                                      .Concat(Directory.EnumerateFiles(folder, "*.lm", SearchOption.AllDirectories))
                                       .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
             string rel = Path.GetRelativePath(folder, path);
@@ -71,6 +72,14 @@ internal static class Program
         string text = string.Join(Environment.NewLine, lines);
         if (outPath != null) File.WriteAllText(outPath, text);
         else MessageBox.Show(text.Length > 4000 ? text[^4000..] : text, "NamcoLumenViewaaa --check");
+    }
+
+    private static void Png(string path, string outPath, int frame)
+    {
+        using var pb = new Formats.NulmPlayback(path, measureView: true) { IgnoreStops = true };
+        pb.Seek(frame);
+        using var bmp = pb.RenderToBitmap();
+        bmp.Save(outPath, System.Drawing.Imaging.ImageFormat.Png);
     }
 
     private static void Uv(string path, string outPath)

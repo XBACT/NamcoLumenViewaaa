@@ -417,7 +417,7 @@ public class MainForm : Form
             try
             {
                 score = dir.EnumerateDirectories()
-                           .Count(d => SafeAny(d, "*.nulm"));
+                           .Count(d => SafeAny(d, "*.nulm") || SafeAny(d, "*.lm"));
             }
             catch { break; }
             if (score < bestScore) break;
@@ -450,6 +450,7 @@ public class MainForm : Form
         try
         {
             _allFiles.AddRange(Directory.EnumerateFiles(folder, "*.nulm", SearchOption.AllDirectories));
+            _allFiles.AddRange(Directory.EnumerateFiles(folder, "*.lm", SearchOption.AllDirectories));
         }
         catch (Exception ex) { _view.ErrorText = ex.Message; }
         _allFiles.Sort(StringComparer.OrdinalIgnoreCase);
@@ -478,7 +479,8 @@ public class MainForm : Form
             {
                 Text = Path.GetFileNameWithoutExtension(path),
                 Tag = path,
-                Dot = File.Exists(Path.ChangeExtension(path, ".nutexb")) ? Theme.Good : Color.FromArgb(180, 90, 90),
+                Dot = File.Exists(Path.ChangeExtension(path, ".nutexb")) || File.Exists(Path.ChangeExtension(path, ".nut"))
+                    ? Theme.Good : Color.FromArgb(180, 90, 90),
             });
             shown++;
         }
@@ -1181,7 +1183,8 @@ public class MainForm : Form
         Activate();
 
         string folder = paths.FirstOrDefault(Directory.Exists);
-        string nulm = paths.FirstOrDefault(p => p.EndsWith(".nulm", StringComparison.OrdinalIgnoreCase));
+        string nulm = paths.FirstOrDefault(p => p.EndsWith(".nulm", StringComparison.OrdinalIgnoreCase)
+                                             || p.EndsWith(".lm", StringComparison.OrdinalIgnoreCase));
 
         if (folder != null)
         {
