@@ -142,8 +142,8 @@ public static class Lang
     public static string LoadFailed => T("読み込めませんでした", "Could not load it");
     public static string DropHereBig => T(".nulm / .lm をここにドロップ", "Drop a .nulm / .lm here");
     public static string DropHereSmall =>
-        T("同じ名前の .nutexb (Wii U 版は .nut) が隣にあることが必要です",
-          "A .nutexb (.nut for the Wii U ones) with the same name has to sit next to it");
+        T("同じ名前の .nutexb /.nut) が隣にあることが必要です",
+          "A .nutexb / .nut with the same name has to sit next to it");
 
 
     public static string HelpTitle => T("キー操作", "Keys");
