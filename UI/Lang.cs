@@ -31,10 +31,8 @@ public static class Lang
     public static string TipBg => T("背景を切り替える (B)", "Cycle the backdrop (B)");
     public static string TipStage => T("ステージ枠 (0,0,W,H) の表示", "Show the stage frame (0,0,W,H)");
     public static string TipSlots =>
-        T("ゲームが実行時に絵を描き込む枠 (3D どん等) を目印で示す。\n" +
-          "切ると素材そのまま = 1x1 の白ダミーを引き伸ばした白い板になる (T)",
-          "Mark the areas the game draws into at run time (3D Don and friends).\n" +
-          "Turn it off to draw the asset as it is = a white quad stretched from a 1x1 dummy (T)");
+        T("ゲームが実行時に絵を描き込む枠 (3D どん等) を目印で示す。",
+          "Mark the areas the game draws into at run time (3D Don and friends).");
     public static string TipPng => T("いま表示しているフレームを保存 (Ctrl+S)", "Save the frame on screen (Ctrl+S)");
     public static string TipHelp => T("キー操作の一覧 (F1)", "Key reference (F1)");
     public static string TipLang => T("表示言語を英語にする", "Switch the interface to Japanese");
@@ -50,10 +48,8 @@ public static class Lang
     public static string TipSpeed => T("再生速度 ( [ と ] でも変更 )", "Playback speed ( [ and ] too )");
     public static string TipLoop => T("最後まで行ったら先頭に戻る (L)", "Jump back to the start at the end (L)");
     public static string TipIgnoreStop =>
-        T("stop() を無視して全部のスプライトを動かす (S)\n" +
-          "ゲームが状態を指示しないと止まったままのムービーの中身を見るのに使う",
-          "Ignore stop() and keep every sprite moving (S)\n" +
-          "Use it to look inside movies that stay still until the game picks a state");
+        T("stop() を無視して全部のスプライトを動かす (S)",
+          "Ignore stop() and keep every sprite moving (S)");
 
 
     public static string FilterPlaceholder => T("絞り込み", "Filter");
@@ -88,7 +84,7 @@ public static class Lang
     public static string TabOverlap => T("レイヤー", "Overlap");
 
     public static string TipTabOverlap =>
-        T("スプライトの入れ子。クリック / Enter でその部品を表示 ↔ 非表示にする。",
+        T("スプライトの入れ子。クリック / Enter でその部品を表示 / 非表示にする。",
           "The sprite hierarchy. Click or press Enter to show / hide a part.");
 
     public static string RootSprite(int ch) => T($"ルート  ch{ch}", $"root  ch{ch}");
