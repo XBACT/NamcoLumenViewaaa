@@ -45,6 +45,8 @@ internal static class Program
         int ok = 0, ng = 0;
         foreach (var path in Directory.EnumerateFiles(folder, "*.nulm", SearchOption.AllDirectories)
                                       .Concat(Directory.EnumerateFiles(folder, "*.lm", SearchOption.AllDirectories))
+                                      .Concat(Directory.EnumerateFiles(folder, "*.ddp", SearchOption.AllDirectories)
+                                                       .SelectMany(ExpandDdp))
                                       .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
             string rel = Path.GetRelativePath(folder, path);
@@ -72,6 +74,12 @@ internal static class Program
         string text = string.Join(Environment.NewLine, lines);
         if (outPath != null) File.WriteAllText(outPath, text);
         else MessageBox.Show(text.Length > 4000 ? text[^4000..] : text, "NamcoLumenViewaaa --check");
+    }
+
+    private static IEnumerable<string> ExpandDdp(string path)
+    {
+        try { return Formats.DdpFile.Load(path).Entries.Select(e => path + "::" + e.Name).ToList(); }
+        catch { return new[] { path }; }
     }
 
     private static void Png(string path, string outPath, int frame)

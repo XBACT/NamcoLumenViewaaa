@@ -140,7 +140,7 @@ public static class Lang
     public static string SlotLabel(int ch) => T($"差し込み枠  ch{ch}", $"slot  ch{ch}");
 
     public static string LoadFailed => T("読み込めませんでした", "Could not load it");
-    public static string DropHereBig => T(".nulm / .lm をここにドロップ", "Drop a .nulm / .lm here");
+    public static string DropHereBig => T(".nulm / .lm / .ddp をここにドロップ", "Drop a .nulm / .lm / .ddp here");
     public static string DropHereSmall =>
         T("同じ名前の .nutexb /.nut) が隣にあることが必要です",
           "A .nutexb / .nut with the same name has to sit next to it");

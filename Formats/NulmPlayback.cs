@@ -64,7 +64,7 @@ public class NulmPlayback : IDisposable
 
     public IEnumerable<NulmSprite> SpritesWithStops() =>
         Movie.Sprites.Where(sp => sp.Timeline.Any(fr => fr.ActionIds.Any(
-            id => id >= 0 && id < Movie.Scripts.Count && Movie.Scripts[id].Stop)));
+            id => id >= 0 && id < Movie.Scripts.Count && Movie.Scripts[id].Halts)));
 
     public readonly HashSet<NulmFrame> SkippedStops = new();
 
@@ -82,8 +82,7 @@ public class NulmPlayback : IDisposable
 
             bool hasAction = tl.Any(fr => fr.ActionIds.Any(id =>
                 id >= 0 && id < Movie.Scripts.Count &&
-                (Movie.Scripts[id].Stop || Movie.Scripts[id].GotoFrame >= 0 ||
-                 Movie.Scripts[id].GotoLabelStringId >= 0)));
+                (Movie.Scripts[id].Stop || Movie.Scripts[id].Gotos.Count > 0)));
             if (hasAction) continue;
 
             var starts = sp.Labels.Select(l => l.StartFrame).Distinct().OrderBy(v => v).ToList();
@@ -159,7 +158,7 @@ public class NulmPlayback : IDisposable
         for (int i = 0; i < tl.Count; i++)
         {
             bool hasStop = tl[i].ActionIds.Any(
-                id => id >= 0 && id < Movie.Scripts.Count && Movie.Scripts[id].Stop);
+                id => id >= 0 && id < Movie.Scripts.Count && Movie.Scripts[id].Halts);
             if (!hasStop) continue;
             var lbl = sp.Labels.FirstOrDefault(l => l.StartFrame == i);
             yield return (i, tl[i], lbl != null ? LabelName(lbl) : null);
@@ -198,8 +197,23 @@ public class NulmPlayback : IDisposable
 
     public NulmPlayback(string nulmPath, bool measureView = true)
     {
-        Movie = NulmMovie.Parse(nulmPath);
-        LoadAtlases(nulmPath);
+        int sep = nulmPath.IndexOf("::", StringComparison.Ordinal);
+        if (sep >= 0 || nulmPath.EndsWith(".ddp", StringComparison.OrdinalIgnoreCase))
+        {
+            var ddp = DdpFile.Load(sep >= 0 ? nulmPath[..sep] : nulmPath);
+            string entryName = sep >= 0 ? nulmPath[(sep + 2)..] : null;
+            var entry = entryName == null
+                ? ddp.Entries[0]
+                : ddp.Entries.FirstOrDefault(e => e.Name == entryName)
+                  ?? throw new InvalidDataException($".ddp 内に {entryName} が見つかりません");
+            Movie = NulmMovie.Parse(entry.Lm);
+            LoadAtlasesFromNuts(entry.Nuts);
+        }
+        else
+        {
+            Movie = NulmMovie.Parse(nulmPath);
+            LoadAtlases(nulmPath);
+        }
 
         foreach (var sh in Movie.Shapes) _chars[sh.CharacterId] = ('s', sh);
         foreach (var sp in Movie.Sprites) _chars[sp.CharacterId] = ('p', sp);
@@ -831,6 +845,53 @@ public class NulmPlayback : IDisposable
     public string LabelName(NulmLabel l)
         => l.NameId >= 0 && l.NameId < Movie.Strings.Count ? Movie.Strings[l.NameId] : $"#{l.NameId}";
 
+    private static AtlasImage ToAtlasPixels(uint[] px, int width, int height, int layer)
+    {
+        const int chunk = 1 << 18;
+        Parallel.For(0, (px.Length + chunk - 1) / chunk, c0 =>
+        {
+            int end = Math.Min(px.Length, (c0 + 1) * chunk);
+            for (int i = c0 * chunk; i < end; i++)
+            {
+                uint c = px[i];
+                uint a = c >> 24;
+                if (a == 255) continue;
+                if (a == 0) { px[i] = 0; continue; }
+                uint r = ((c >> 16) & 255) * a / 255;
+                uint g = ((c >> 8) & 255) * a / 255;
+                uint b = (c & 255) * a / 255;
+                px[i] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        });
+        return new AtlasImage { Pixels = px, Width = width, Height = height, Layer = layer };
+    }
+
+    private static AtlasImage ToAtlas(NutexbFile nx, int layer)
+        => ToAtlasPixels(nx.DecodeLayerPixels(layer), nx.Width, nx.Height, layer);
+
+    private static List<AtlasImage> NutAtlases(NutFile nut)
+    {
+        var list = new List<AtlasImage>();
+        foreach (var (t, i) in nut.Textures.Select((t, i) => (t, i)).OrderBy(x => x.t.GidxId))
+            list.Add(ToAtlasPixels(nut.DecodePixels(i), t.Width, t.Height, t.GidxId));
+        return list;
+    }
+
+    private void LoadAtlasesFromNuts(List<byte[]> nuts)
+    {
+        var layers = new List<AtlasImage>();
+        foreach (var bytes in nuts)
+            layers.AddRange(NutAtlases(NutFile.Parse(bytes, ".ddp 内の .nut")));
+        foreach (var atlas in Movie.Atlases)
+        {
+            if (layers.Count == 0)
+                throw new InvalidDataException("アトラステクスチャが .ddp 内にありません");
+            Atlases.Add(layers[Math.Min(atlas.Id, layers.Count - 1)]);
+        }
+        if (Atlases.Count == 0)
+            Atlases.AddRange(layers);
+    }
+
     private void LoadAtlases(string nulmPath)
     {
         string basePath = Path.Combine(
@@ -838,38 +899,6 @@ public class NulmPlayback : IDisposable
             Path.GetFileNameWithoutExtension(nulmPath));
         string folder = Path.GetDirectoryName(nulmPath) ?? ".";
         List<AtlasImage> sibling = null;
-
-        static AtlasImage ToAtlasPixels(uint[] px, int width, int height, int layer)
-        {
-            const int chunk = 1 << 18;
-            Parallel.For(0, (px.Length + chunk - 1) / chunk, c0 =>
-            {
-                int end = Math.Min(px.Length, (c0 + 1) * chunk);
-                for (int i = c0 * chunk; i < end; i++)
-                {
-                    uint c = px[i];
-                    uint a = c >> 24;
-                    if (a == 255) continue;
-                    if (a == 0) { px[i] = 0; continue; }
-                    uint r = ((c >> 16) & 255) * a / 255;
-                    uint g = ((c >> 8) & 255) * a / 255;
-                    uint b = (c & 255) * a / 255;
-                    px[i] = (a << 24) | (r << 16) | (g << 8) | b;
-                }
-            });
-            return new AtlasImage { Pixels = px, Width = width, Height = height, Layer = layer };
-        }
-
-        static AtlasImage ToAtlas(NutexbFile nx, int layer)
-            => ToAtlasPixels(nx.DecodeLayerPixels(layer), nx.Width, nx.Height, layer);
-
-        static List<AtlasImage> NutAtlases(NutFile nut)
-        {
-            var list = new List<AtlasImage>();
-            foreach (var (t, i) in nut.Textures.Select((t, i) => (t, i)).OrderBy(x => x.t.GidxId))
-                list.Add(ToAtlasPixels(nut.DecodePixels(i), t.Width, t.Height, t.GidxId));
-            return list;
-        }
 
         List<AtlasImage> LoadSibling()
         {
@@ -886,6 +915,15 @@ public class NulmPlayback : IDisposable
             string pn = basePath + ".nut";
             if (File.Exists(pn))
                 return sibling = NutAtlases(NutFile.Load(pn));
+            var loose = Directory.GetFiles(folder, "*.nut");
+            if (loose.Length > 0)
+            {
+                Array.Sort(loose, StringComparer.OrdinalIgnoreCase);
+                sibling = new List<AtlasImage>();
+                foreach (var lf in loose)
+                    sibling.AddRange(NutAtlases(NutFile.Load(lf)));
+                return sibling;
+            }
             throw new FileNotFoundException($"アトラステクスチャが見つかりません: {p} / {pn}");
         }
 
@@ -914,15 +952,10 @@ public class NulmPlayback : IDisposable
             }
             Atlases.Add(img);
         }
-        if (Atlases.Count == 0 && File.Exists(basePath + ".nutexb"))
+        if (Atlases.Count == 0)
         {
-            var nx = NutexbFile.Load(basePath + ".nutexb");
-            for (int i = 0; i < nx.ArrayCount; i++)
-                Atlases.Add(ToAtlas(nx, i));
-        }
-        else if (Atlases.Count == 0 && File.Exists(basePath + ".nut"))
-        {
-            Atlases.AddRange(NutAtlases(NutFile.Load(basePath + ".nut")));
+            try { Atlases.AddRange(LoadSibling()); }
+            catch (FileNotFoundException) { }
         }
     }
 
@@ -1110,15 +1143,35 @@ public class NulmPlayback : IDisposable
             if (sc.Stop && !SkippedStops.Contains(fr)) inst.Stopped = true;
             if (sc.Play) inst.Stopped = false;
 
-            if (sc.GotoLabelStringId >= 0 || sc.GotoFrame >= 0)
+            if (sc.Gotos.Count > 0)
             {
-                int target = sc.GotoFrame;
-                if (sc.GotoLabelStringId >= 0)
-                {
-                    var lbl = inst.Sprite.Labels.FirstOrDefault(l => l.NameId == sc.GotoLabelStringId);
-                    if (lbl != null) target = lbl.StartFrame;
-                }
                 var tl = inst.Sprite.Timeline;
+                int Resolve((int LabelId, int Frame) g)
+                {
+                    if (g.LabelId >= 0)
+                    {
+                        var lbl = inst.Sprite.Labels.FirstOrDefault(l => l.NameId == g.LabelId);
+                        return lbl?.StartFrame ?? -1;
+                    }
+                    return g.Frame;
+                }
+                int target;
+                if (!sc.Conditional)
+                    target = Resolve(sc.Gotos[0]);
+                else
+                {
+                    bool skip = IgnoreStops || IgnoreStopSprites.Contains(inst.Sprite) ||
+                                SkippedStops.Contains(fr);
+                    int forward = sc.Gotos.Select(Resolve)
+                        .Where(t => t > inst.Frame).DefaultIfEmpty(-1).Max();
+                    if (skip && forward >= 0)
+                        target = forward;
+                    else
+                    {
+                        inst.Stopped = true;
+                        target = -1;
+                    }
+                }
                 if (target >= 0 && target < tl.Count)
                 {
                     SeekInstance(inst, target);

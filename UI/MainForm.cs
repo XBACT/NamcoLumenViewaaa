@@ -417,7 +417,7 @@ public class MainForm : Form
             try
             {
                 score = dir.EnumerateDirectories()
-                           .Count(d => SafeAny(d, "*.nulm") || SafeAny(d, "*.lm"));
+                           .Count(d => SafeAny(d, "*.nulm") || SafeAny(d, "*.lm") || SafeAny(d, "*.ddp"));
             }
             catch { break; }
             if (score < bestScore) break;
@@ -451,6 +451,12 @@ public class MainForm : Form
         {
             _allFiles.AddRange(Directory.EnumerateFiles(folder, "*.nulm", SearchOption.AllDirectories));
             _allFiles.AddRange(Directory.EnumerateFiles(folder, "*.lm", SearchOption.AllDirectories));
+            foreach (var ddp in Directory.EnumerateFiles(folder, "*.ddp", SearchOption.AllDirectories))
+            {
+                var names = Formats.DdpFile.PeekEntryNames(ddp);
+                if (names == null) _allFiles.Add(ddp);
+                else _allFiles.AddRange(names.Select(n => ddp + "::" + n));
+            }
         }
         catch (Exception ex) { _view.ErrorText = ex.Message; }
         _allFiles.Sort(StringComparer.OrdinalIgnoreCase);
@@ -467,6 +473,12 @@ public class MainForm : Form
         foreach (var path in _allFiles)
         {
             string rel = Path.GetRelativePath(_rootFolder ?? ".", path).Replace('\\', '/');
+            int sep = rel.IndexOf("::", StringComparison.Ordinal);
+            if (sep >= 0)
+            {
+                int parent = rel.LastIndexOf('/', Math.Max(0, sep - 1));
+                rel = (parent < 0 ? "" : rel[..(parent + 1)]) + rel[(sep + 2)..];
+            }
             if (q.Length > 0 && rel.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
             int slash = rel.LastIndexOf('/');
             string dir = slash < 0 ? Lang.DirRoot : rel[..slash];
@@ -479,7 +491,11 @@ public class MainForm : Form
             {
                 Text = Path.GetFileNameWithoutExtension(path),
                 Tag = path,
-                Dot = File.Exists(Path.ChangeExtension(path, ".nutexb")) || File.Exists(Path.ChangeExtension(path, ".nut"))
+                Dot = path.Contains("::", StringComparison.Ordinal)
+                      || path.EndsWith(".ddp", StringComparison.OrdinalIgnoreCase)
+                      || File.Exists(Path.ChangeExtension(path, ".nutexb"))
+                      || File.Exists(Path.ChangeExtension(path, ".nut"))
+                      || Directory.EnumerateFiles(Path.GetDirectoryName(path) ?? ".", "*.nut").Any()
                     ? Theme.Good : Color.FromArgb(180, 90, 90),
             });
             shown++;
@@ -499,7 +515,7 @@ public class MainForm : Form
         Cursor = Cursors.WaitCursor;
         try
         {
-            BitmapFont.FontDir ??= FindFontDir(path);
+            BitmapFont.FontDir ??= FindFontDir(path.Split("::")[0]);
             var pb = new NulmPlayback(path, measureView: true) { IgnoreStops = _ignoreStopBtn.Checked };
             if (_ignoreStopBtn.Checked) pb.Seek(0);
             _pb = pb;
@@ -1184,7 +1200,8 @@ public class MainForm : Form
 
         string folder = paths.FirstOrDefault(Directory.Exists);
         string nulm = paths.FirstOrDefault(p => p.EndsWith(".nulm", StringComparison.OrdinalIgnoreCase)
-                                             || p.EndsWith(".lm", StringComparison.OrdinalIgnoreCase));
+                                             || p.EndsWith(".lm", StringComparison.OrdinalIgnoreCase)
+                                             || p.EndsWith(".ddp", StringComparison.OrdinalIgnoreCase));
 
         if (folder != null)
         {

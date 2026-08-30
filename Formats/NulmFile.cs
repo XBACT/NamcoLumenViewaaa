@@ -26,9 +26,13 @@ public class NulmFrame
 public class NulmScript
 {
     public bool Stop, Play;
-    public int GotoLabelStringId = -1;
-    public int GotoFrame = -1;
+    public List<(int LabelId, int Frame)> Gotos = new();
     public List<byte> OtherOps;
+
+    public bool Conditional => Gotos.Count > 1;
+    public bool Halts => Stop || Conditional;
+    public int GotoLabelStringId => Gotos.Count > 0 ? Gotos[^1].LabelId : -1;
+    public int GotoFrame => Gotos.Count > 0 ? Gotos[^1].Frame : -1;
 }
 
 public class NulmLabel
@@ -242,6 +246,43 @@ public class NulmMovie
                     r.P = end;
                     break;
                 }
+                case TagShape when size == 4:
+                {
+                    var sh = new NulmShape { CharacterId = r.I32() };
+                    r.I32();
+                    sh.BoundsId = r.I32();
+                    int ng = r.I32();
+                    for (int gi = 0; gi < ng; gi++)
+                    {
+                        r.U32();
+                        uint gsz = r.U32();
+                        int nv = Math.Max(0, ((int)gsz - 2) / 4);
+                        var g = new NulmGraphic { FillType = 0 };
+                        g.Verts = new float[nv][];
+                        for (int vi = 0; vi < nv; vi++)
+                            g.Verts[vi] = new[] { r.F32(), r.F32(), r.F32(), r.F32() };
+                        g.AtlasId = r.I32();
+                        r.U32();
+                        var idx = new List<ushort>();
+                        for (int t = 2; t < nv; t++)
+                        {
+                            idx.Add(0);
+                            idx.Add((ushort)(t - 1));
+                            idx.Add((ushort)t);
+                        }
+                        g.Indices = idx.ToArray();
+                        float mu = 0;
+                        foreach (var v in g.Verts)
+                        {
+                            mu = Math.Max(mu, Math.Abs(v[2]));
+                            mu = Math.Max(mu, Math.Abs(v[3]));
+                        }
+                        g.UvNormalized = g.Verts.Length == 0 || mu <= 1.5f;
+                        sh.Graphics.Add(g);
+                    }
+                    lm.Shapes.Add(sh);
+                    break;
+                }
                 case TagShape:
                 {
                     var sh = new NulmShape { CharacterId = r.I32() };
@@ -333,11 +374,11 @@ public class NulmMovie
                                 case 0x06: sc.Play = true; break;
                                 case 0x8C:
                                     if (plen >= 2 && q + 2 <= end)
-                                        sc.GotoLabelStringId = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(q));
+                                        sc.Gotos.Add((BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(q)), -1));
                                     break;
                                 case 0x81:
                                     if (plen >= 2 && q + 2 <= end)
-                                        sc.GotoFrame = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(q));
+                                        sc.Gotos.Add((-1, BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(q))));
                                     break;
                                 default:
                                     (sc.OtherOps ??= new List<byte>()).Add(op);

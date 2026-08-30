@@ -20,10 +20,12 @@ public class NutFile
            data[0] == (byte)'N' && data[1] == (byte)'T' && data[2] == (byte)'P' && data[3] == (byte)'3';
 
     public static NutFile Load(string path)
+        => Parse(File.ReadAllBytes(path), Path.GetFileName(path));
+
+    public static NutFile Parse(byte[] data, string label)
     {
-        byte[] data = File.ReadAllBytes(path);
         if (!Identify(data))
-            throw new InvalidDataException($"{Path.GetFileName(path)}: NTP3 ではありません (.nut のヘッダなし)");
+            throw new InvalidDataException($"{label}: NTP3 ではありません (.nut のヘッダなし)");
 
         var f = new NutFile { Data = data };
         int count = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(6));
