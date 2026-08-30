@@ -20,6 +20,7 @@ internal sealed class SoftRaster
         public uint SolidColor;
         public float[] ClipEdges;
         public float UClampLo, UClampHi, VClampLo, VClampHi;
+        public bool Wrap;
     }
 
     private uint[] _buf;
@@ -51,7 +52,7 @@ internal sealed class SoftRaster
         float x1, float y1, float u1, float v1,
         float x2, float y2, float u2, float v2,
         float mr, float mg, float mb, float ar, float ag, float ab,
-        float alpha, bool plainColor, bool additive = false)
+        float alpha, bool plainColor, bool additive = false, bool wrap = false)
     {
         float area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
         if (area == 0) return;
@@ -98,6 +99,7 @@ internal sealed class SoftRaster
         c.PlainColor = plainColor;
         c.Additive = additive;
         c.ClipEdges = clipEdges;
+        c.Wrap = wrap && (atlas.Width > 1 || atlas.Height > 1);
 
         float uMin = MathF.Min(u0, MathF.Min(u1, u2)), uMax = MathF.Max(u0, MathF.Max(u1, u2));
         float vMin = MathF.Min(v0, MathF.Min(v1, v2)), vMax = MathF.Max(v0, MathF.Max(v1, v2));
@@ -265,7 +267,8 @@ internal sealed class SoftRaster
         float dudx = (e0dx * u0 + e1dx * u1 + e2dx * u2) * invArea;
         float dvdx = (e0dx * v0 + e1dx * v1 + e2dx * v2) * invArea;
         float uLo = c.UClampLo, uHi = c.UClampHi, vLo = c.VClampLo, vHi = c.VClampHi;
-        bool axis = dvdx == 0f && tw > 1 && Environment.GetEnvironmentVariable("NIJI_NO_AXIS") == null;
+        bool wrap = c.Wrap;
+        bool axis = dvdx == 0f && tw > 1 && !wrap && Environment.GetEnvironmentVariable("NIJI_NO_AXIS") == null;
         long uLoFix = Math.Max(0L, (long)((uLo - 0.5f) * 65536f));
         long uHiFix = Math.Min(((long)(tw - 1) << 16) - 1, (long)((uHi - 0.5f) * 65536f));
         if (uHiFix < uLoFix) uHiFix = uLoFix;
@@ -315,6 +318,17 @@ internal sealed class SoftRaster
                     uint ag = (agT * (uint)(256 - fy) + agB * (uint)fy) >> 8 & 0x00FF00FF;
                     uint rb = (rbT * (uint)(256 - fy) + rbB * (uint)fy) >> 8 & 0x00FF00FF;
                     Compose(ref buf[rowBase + x], (ag << 8) | rb, srcAlphaMul,
+                            plainColor, mrFix, mgFix, mbFix, arI, agI, abI, additive);
+                }
+                continue;
+            }
+
+            if (wrap)
+            {
+                for (int x = xs; x <= xe; x++, u += dudx, v += dvdx)
+                {
+                    uint s = SampleBilinearWrap(atlas, u, v);
+                    Compose(ref buf[rowBase + x], s, srcAlphaMul,
                             plainColor, mrFix, mgFix, mbFix, arI, agI, abI, additive);
                 }
                 continue;
@@ -386,6 +400,28 @@ internal sealed class SoftRaster
                 dp = ((uint)oa << 24) | ((uint)or_ << 16) | ((uint)og << 8) | (uint)ob;
             }
         }
+    }
+
+    private static uint SampleBilinearWrap(AtlasImage t, float u, float v)
+    {
+        int w = t.Width, h = t.Height;
+        u -= 0.5f; v -= 0.5f;
+        int x = (int)MathF.Floor(u), y = (int)MathF.Floor(v);
+        int fx = (int)((u - x) * 256f), fy = (int)((v - y) * 256f);
+        int x0 = ((x % w) + w) % w, x1 = (x0 + 1) % w;
+        int y0 = ((y % h) + h) % h, y1 = (y0 + 1) % h;
+        var p = t.Pixels;
+        uint c00 = p[y0 * w + x0], c10 = p[y0 * w + x1];
+        uint c01 = p[y1 * w + x0], c11 = p[y1 * w + x1];
+
+        uint agT = ((((c00 >> 8) & 0x00FF00FF) * (uint)(256 - fx) + ((c10 >> 8) & 0x00FF00FF) * (uint)fx) >> 8) & 0x00FF00FF;
+        uint agB = ((((c01 >> 8) & 0x00FF00FF) * (uint)(256 - fx) + ((c11 >> 8) & 0x00FF00FF) * (uint)fx) >> 8) & 0x00FF00FF;
+        uint rbT = (((c00 & 0x00FF00FF) * (uint)(256 - fx) + (c10 & 0x00FF00FF) * (uint)fx) >> 8) & 0x00FF00FF;
+        uint rbB = (((c01 & 0x00FF00FF) * (uint)(256 - fx) + (c11 & 0x00FF00FF) * (uint)fx) >> 8) & 0x00FF00FF;
+
+        uint ag = ((agT * (uint)(256 - fy) + agB * (uint)fy) >> 8) & 0x00FF00FF;
+        uint rb = ((rbT * (uint)(256 - fy) + rbB * (uint)fy) >> 8) & 0x00FF00FF;
+        return (ag << 8) | rb;
     }
 
     private static uint SampleBilinear(AtlasImage t, float u, float v)

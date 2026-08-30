@@ -272,12 +272,34 @@ public class NulmMovie
                         }
                         g.Indices = idx.ToArray();
                         float mu = 0;
+                        float uMin = float.MaxValue, uMax = float.MinValue, vMin = float.MaxValue, vMax = float.MinValue;
+                        float xMin = float.MaxValue, xMax = float.MinValue, yMin = float.MaxValue, yMax = float.MinValue;
                         foreach (var v in g.Verts)
                         {
                             mu = Math.Max(mu, Math.Abs(v[2]));
                             mu = Math.Max(mu, Math.Abs(v[3]));
+                            xMin = Math.Min(xMin, v[0]); xMax = Math.Max(xMax, v[0]);
+                            yMin = Math.Min(yMin, v[1]); yMax = Math.Max(yMax, v[1]);
+                            uMin = Math.Min(uMin, v[2]); uMax = Math.Max(uMax, v[2]);
+                            vMin = Math.Min(vMin, v[3]); vMax = Math.Max(vMax, v[3]);
                         }
                         g.UvNormalized = g.Verts.Length == 0 || mu <= 1.5f;
+                        var atl = lm.Atlases.FirstOrDefault(a => a.Id == g.AtlasId);
+                        if (g.Verts.Length > 0 && atl != null && atl.Width > 1 && atl.Height > 1)
+                        {
+                            double texel = 0, norm = 0;
+                            int axes = 0;
+                            void Score(float span, float uvSpan, float dim)
+                            {
+                                if (span < 0.001f || uvSpan < 0.0001f) return;
+                                texel += Math.Abs(Math.Log(span / uvSpan));
+                                norm += Math.Abs(Math.Log(span / (uvSpan * dim)));
+                                axes++;
+                            }
+                            Score(xMax - xMin, uMax - uMin, atl.Width);
+                            Score(yMax - yMin, vMax - vMin, atl.Height);
+                            if (axes > 0) g.UvNormalized = norm <= texel;
+                        }
                         sh.Graphics.Add(g);
                     }
                     lm.Shapes.Add(sh);

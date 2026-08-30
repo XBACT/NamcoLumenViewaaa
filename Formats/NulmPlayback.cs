@@ -1655,6 +1655,14 @@ public class NulmPlayback : IDisposable
             float sv = gr.UvNormalized ? atlas.Height : 1;
             var idx = gr.Indices;
             var verts = gr.Verts;
+            bool wrap = false;
+            if (gr.UvNormalized)
+                foreach (var v in verts)
+                    if (v[2] < -0.01f || v[2] > 1.01f || v[3] < -0.01f || v[3] > 1.01f)
+                    {
+                        wrap = true;
+                        break;
+                    }
             for (int i = 0; i + 2 < idx.Length; i += 3)
             {
                 float[] p0 = verts[idx[i]], p1 = verts[idx[i + 1]], p2 = verts[idx[i + 2]];
@@ -1662,7 +1670,7 @@ public class NulmPlayback : IDisposable
                     m[0] * p0[0] + m[2] * p0[1] + m[4], m[1] * p0[0] + m[3] * p0[1] + m[5], p0[2] * su, p0[3] * sv,
                     m[0] * p1[0] + m[2] * p1[1] + m[4], m[1] * p1[0] + m[3] * p1[1] + m[5], p1[2] * su, p1[3] * sv,
                     m[0] * p2[0] + m[2] * p2[1] + m[4], m[1] * p2[0] + m[3] * p2[1] + m[5], p2[2] * su, p2[3] * sv,
-                    mr, mg, mb, ar, ag, ab, alpha, plainColor, additive);
+                    mr, mg, mb, ar, ag, ab, alpha, plainColor, additive, wrap);
             }
         }
     }
