@@ -1675,6 +1675,106 @@ public class NulmPlayback : IDisposable
         }
     }
 
+    public class DrawCall
+    {
+        public NulmPlayback Owner;
+        public string Key;
+        public NulmShape Shape;
+        public float[] M;
+        public float A;
+        public float MR, MG, MB;
+        public bool Additive;
+    }
+
+    public int CollectDrawCalls(List<DrawCall> list)
+        => CollectInstance(list, _root, IdentityMat, White, Black, false, "");
+
+    private int CollectInstance(List<DrawCall> list, Instance inst, float[] parent,
+                                float[] pMult, float[] pAdd, bool pAdditive, string path)
+    {
+        int maskSkips = 0;
+        foreach (var kv in inst.Display)
+        {
+            var d = kv.Value;
+            if (!d.Visible) continue;
+            if (!_chars.TryGetValue(d.CharacterId, out var c)) continue;
+            if (HiddenItems.Count > 0 &&
+                HiddenItems.Contains((inst.Sprite.CharacterId, kv.Key, d.CharacterId))) continue;
+
+            var m = MatMul(parent, d.Xf);
+            if (d.ClipDepth > kv.Key)
+            {
+                maskSkips++;
+                continue;
+            }
+            var mult = ColorOf(d.Mult, White);
+            var add = ColorOf(d.Add, Black);
+            if (DepthMult.Count > 0 &&
+                DepthMult.TryGetValue((inst.Sprite.CharacterId, kv.Key), out var om))
+                mult = new[] { mult[0] * om[0], mult[1] * om[1], mult[2] * om[2], mult[3] * om[3] };
+            var cm = new[]
+            {
+                pMult[0] * mult[0], pMult[1] * mult[1], pMult[2] * mult[2],
+                pMult[3] * Math.Clamp(mult[3], 0f, 1f),
+            };
+            var ca = new[]
+            {
+                pMult[0] * add[0] + pAdd[0], pMult[1] * add[1] + pAdd[1],
+                pMult[2] * add[2] + pAdd[2], pAdd[3],
+            };
+            if (cm[3] <= 0.001f) continue;
+            bool additive = pAdditive || d.Blend == BlendAdd;
+
+            string key = $"{path}/{inst.Sprite.CharacterId}:{kv.Key}";
+            if (d.External != null)
+            {
+                maskSkips += d.External.CollectInstance(list, d.External._root, m, cm, ca, additive, key + "E");
+                continue;
+            }
+
+            var shape = d.TextShape ?? (c.kind == 's' ? (NulmShape)c.obj : null);
+            if (shape != null)
+                list.Add(new DrawCall
+                {
+                    Owner = this, Key = key, Shape = shape, M = m,
+                    A = Math.Clamp(cm[3], 0f, 1f),
+                    MR = cm[0], MG = cm[1], MB = cm[2],
+                    Additive = additive,
+                });
+            else if (d.Child != null)
+                maskSkips += CollectInstance(list, d.Child, m, cm, ca, additive, key);
+        }
+        return maskSkips;
+    }
+
+    public float[] ShapeBounds(NulmShape sh) => ShapeLocalBounds(sh);
+
+    public Bitmap RenderShapeBitmap(NulmShape sh, float scale)
+    {
+        var b = ShapeLocalBounds(sh);
+        if (b == null) return null;
+        int w = Math.Max(1, (int)MathF.Ceiling((b[2] - b[0]) * scale));
+        int h = Math.Max(1, (int)MathF.Ceiling((b[3] - b[1]) * scale));
+        var buf = new uint[w * h];
+        var saved = Raster.Scissor;
+        Raster.Scissor = null;
+        Raster.Begin(buf, w, h, clear: true);
+        DrawShape(sh, new[] { scale, 0f, 0f, scale, -b[0] * scale, -b[1] * scale }, White, Black, 1f);
+        Raster.Flush();
+        Raster.Scissor = saved;
+        for (int i = 0; i < buf.Length; i++)
+        {
+            uint px = buf[i];
+            uint a = px >> 24;
+            if (a == 0 || a == 255) continue;
+            uint r = Math.Min(255, ((px >> 16) & 255) * 255 / a);
+            uint g = Math.Min(255, ((px >> 8) & 255) * 255 / a);
+            uint bl = Math.Min(255, (px & 255) * 255 / a);
+            buf[i] = (a << 24) | (r << 16) | (g << 8) | bl;
+        }
+        return BitmapUtil.FromArgb(buf, w, h);
+    }
+
     public void Dispose()
     {
         Atlases.Clear();

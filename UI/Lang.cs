@@ -34,6 +34,9 @@ public static class Lang
         T("ゲームが実行時に絵を描き込む枠 (3D どん等) を目印で示す。",
           "Mark the areas the game draws into at run time (3D Don and friends).");
     public static string TipPng => T("いま表示しているフレームを保存 (Ctrl+S)", "Save the frame on screen (Ctrl+S)");
+    public static string TipAup2 =>
+        T("アニメーションを AviUtl2 プロジェクト (.aup2) として書き出す",
+          "Export the animation as an AviUtl2 project (.aup2)");
     public static string TipHelp => T("キー操作の一覧 (F1)", "Key reference (F1)");
     public static string TipLang => T("表示言語を英語にする", "Switch the interface to Japanese");
 
@@ -218,6 +221,29 @@ public static class Lang
     public static string PickFolderTitle =>
         T(".nulm / .lm のあるフォルダを選んでください", "Choose a folder that holds .nulm / .lm files");
     public static string PngFilter => T("PNG 画像|*.png", "PNG image|*.png");
+    public static string Aup2Filter => T("AviUtl2 プロジェクト|*.aup2", "AviUtl2 project|*.aup2");
+
+    public static string Aup2Summary(Aup2ExportResult r)
+    {
+        var lines = new List<string>
+        {
+            T($"書き出し完了: {Path.GetFileName(r.Aup2Path)}",
+              $"Export finished: {Path.GetFileName(r.Aup2Path)}"),
+            T($"オブジェクト {r.Objects} 個 / 画像 {r.Images} 枚 / レイヤー {r.Layers} 本 / {r.Frames} フレーム",
+              $"{r.Objects} objects / {r.Images} images / {r.Layers} layers / {r.Frames} frames"),
+            T($"画像フォルダ: {r.AssetDir}", $"Image folder: {r.AssetDir}"),
+        };
+        if (r.ShearFrames > 0)
+            lines.Add(T($"注意: シアー(せん断)変形を含むフレームが {r.ShearFrames} 箇所あり、回転+拡大で近似しました。",
+                        $"Note: {r.ShearFrames} frames use shear, approximated with rotation + scale."));
+        if (r.TintSegments > 0)
+            lines.Add(T($"注意: カラー乗算(色付け)を含むオブジェクトが {r.TintSegments} 個あり、色は反映されません。",
+                        $"Note: {r.TintSegments} objects use color tint, which is not carried over."));
+        if (r.MaskSkips > 0)
+            lines.Add(T("注意: マスク(クリップ)は未対応のため、マスクなしで書き出しました。",
+                        "Note: masks (clips) are not supported and were exported without masking."));
+        return string.Join("\n", lines);
+    }
     public static string DropNulmOrFolder =>
         T(".nulm / .lm ファイルかフォルダをドロップしてください。", "Drop a .nulm / .lm file or a folder.");
     public static string UnknownError => T("不明なエラー", "Unknown error");

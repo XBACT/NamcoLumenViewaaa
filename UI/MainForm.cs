@@ -159,6 +159,8 @@ public class MainForm : Form
         _slotBtn.Checked = true;
         _pngBtn = Mk(48, (_, _) => SavePng());
         _pngBtn.Text = "PNG";
+        _aup2Btn = Mk(56, (_, _) => SaveAup2());
+        _aup2Btn.Text = "AUP2";
         _helpBtn = Mk(32, (_, _) => ToggleHelp());
         _helpBtn.Text = "?";
         _langBtn = Mk(56, (_, _) => Lang.Toggle());
@@ -172,7 +174,7 @@ public class MainForm : Form
         };
     }
 
-    private FlatButton _folderBtn, _bgBtn, _stageBtn, _slotBtn, _pngBtn, _helpBtn, _langBtn;
+    private FlatButton _folderBtn, _bgBtn, _stageBtn, _slotBtn, _pngBtn, _aup2Btn, _helpBtn, _langBtn;
     private readonly ToolTip _tips = new() { AutoPopDelay = 8000, InitialDelay = 500, ReshowDelay = 200 };
 
     private void ApplyTexts()
@@ -188,6 +190,7 @@ public class MainForm : Form
         _tips.SetToolTip(_stageBtn, Lang.TipStage);
         _tips.SetToolTip(_slotBtn, Lang.TipSlots);
         _tips.SetToolTip(_pngBtn, Lang.TipPng);
+        _tips.SetToolTip(_aup2Btn, Lang.TipAup2);
         _tips.SetToolTip(_helpBtn, Lang.TipHelp);
         _tips.SetToolTip(_langBtn, Lang.TipLang);
 
@@ -1253,6 +1256,34 @@ public class MainForm : Form
         };
         if (dlg.ShowDialog(this) == DialogResult.OK)
             bmp.Save(dlg.FileName, System.Drawing.Imaging.ImageFormat.Png);
+    }
+
+    private void SaveAup2()
+    {
+        if (_pb == null) return;
+        using var dlg = new SaveFileDialog
+        {
+            Filter = Lang.Aup2Filter,
+            FileName = $"{Path.GetFileNameWithoutExtension(_currentPath)}.aup2",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            Cursor = Cursors.WaitCursor;
+            var r = Formats.Aup2Export.Export(_pb, dlg.FileName);
+            MessageBox.Show(this, Lang.Aup2Summary(r), "AUP2",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "AUP2", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            Cursor = Cursors.Default;
+            UpdateTransportUi();
+            _view.Invalidate();
+        }
     }
 
     private void CopyFrame()
